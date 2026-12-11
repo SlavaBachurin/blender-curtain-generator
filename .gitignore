@@ -1,0 +1,10 @@
+# generated outputs (large: .blend files and renders)
+prototype/out/
+tests/out*/
+tests/log_*.txt
+dist/
+*.blend
+*.blend1
+
+__pycache__/
+*.pyc

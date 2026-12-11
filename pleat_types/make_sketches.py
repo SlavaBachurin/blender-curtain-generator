@@ -1,0 +1,404 @@
+"""Generate top-view header cross-section sketches for curtain pleat types.
+
+Geometry is built in centimetres, in plan view:
+    x = along the rail, y = 0 on the rail line, +y = toward the room.
+SVGs are written at 1:1 scale in millimetres, so they open at real size in
+Inkscape/Illustrator and can be edited there.
+
+Each profile is solved numerically so the drawn fabric length matches the
+stated fullness (fabric length / rail length) or pleat allowance.
+
+Run with any Python 3 (Blender's bundled one works):
+    python make_sketches.py
+Outputs (next to this script):
+    svg/<key>.svg       one sketch per pleat type
+    all_profiles.svg    contact sheet with every sketch
+    profiles.json       the polylines in cm, for the generator prototype
+"""
+
+import json
+import math
+import os
+import random
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SVG_DIR = os.path.join(HERE, "svg")
+
+# ----------------------------------------------------------------- helpers
+
+
+def arclen(pts):
+    return sum(math.dist(a, b) for a, b in zip(pts[:-1], pts[1:]))
+
+
+def chaikin(pts, iterations=2):
+    """Corner-cutting smoothing that keeps both endpoints fixed."""
+    for _ in range(iterations):
+        out = [pts[0]]
+        for a, b in zip(pts[:-1], pts[1:]):
+            out.append((0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]))
+            out.append((0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]))
+        out.append(pts[-1])
+        pts = out
+    return pts
+
+
+def solve(f, target, lo, hi, steps=60):
+    """Bisection for monotonically increasing f."""
+    for _ in range(steps):
+        mid = 0.5 * (lo + hi)
+        if f(mid) < target:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def alternating_waves(half_spacings, amps, exponent=1.0, samples=24):
+    """Half-waves that alternate room side / wall side, crossing the rail
+    at every attachment point. exponent < 1 gives rounder, fuller lobes."""
+    pts, x = [], 0.0
+    for i, (s, a) in enumerate(zip(half_spacings, amps)):
+        sign = 1.0 if i % 2 == 0 else -1.0
+        last = i == len(half_spacings) - 1
+        for j in range(samples + (1 if last else 0)):
+            t = j / samples
+            pts.append((x + s * t, sign * a * math.sin(math.pi * t) ** exponent))
+        x += s
+    return pts, x
+
+
+def jitter(rng, n, base, spread):
+    return [base * (1.0 + spread * (2.0 * rng.random() - 1.0)) for _ in range(n)]
+
+
+# ------------------------------------------------------- wave-like profiles
+
+
+def wave_profile(key, name, half_spacing, n_half, fullness, exponent, rail,
+                 pole_d=0.0, attach_label="carrier", note=""):
+    spacings = [half_spacing] * n_half
+    f = lambda a: arclen(alternating_waves(spacings, [a] * n_half, exponent)[0]) / (half_spacing * n_half)
+    amp = solve(f, fullness, 0.01, 40.0)
+    pts, span = alternating_waves(spacings, [amp] * n_half, exponent)
+    attach = [(i * half_spacing, 0.0) for i in range(n_half + 1)]
+    return dict(key=key, name=name, rail=rail, pole_d=pole_d, pts=pts,
+                attach=attach, attach_label=attach_label,
+                repeat=2 * half_spacing, span=span,
+                fullness=arclen(pts) / span, note=note)
+
+
+def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
+                     pole_d=0.0, hook_every=None, attach_label="hook",
+                     period_spread=0.3, amp_spread=0.35, note=""):
+    """Irregular small gathers (pencil, rod pocket). Seeded, so repeatable."""
+    rng = random.Random(seed)
+    n = max(2, round(span_target / half_period))
+    spacings = jitter(rng, n, half_period, period_spread)
+    rel_amps = jitter(rng, n, 1.0, amp_spread)
+    span = sum(spacings)
+    f = lambda a: arclen(alternating_waves(spacings, [a * r for r in rel_amps])[0]) / span
+    amp = solve(f, fullness, 0.01, 20.0)
+    pts, _ = alternating_waves(spacings, [amp * r for r in rel_amps])
+    attach = []
+    if hook_every:
+        x = hook_every / 2.0
+        while x < span:
+            attach.append((x, 0.0))
+            x += hook_every
+    return dict(key=key, name=name, rail=rail, pole_d=pole_d, pts=pts,
+                attach=attach, attach_label=attach_label,
+                repeat=hook_every or span, span=span,
+                fullness=arclen(pts) / span, note=note)
+
+
+# ------------------------------------------------------ pinch-type profiles
+
+
+def lobes(x0, base, k, angles_deg, depth, valley=0.3, r_factor=0.45):
+    """k narrow fabric loops fanning out from one pinch point of width base.
+    The point count depends only on k, so a fanned and a closed version of the
+    same pleat correspond vertex by vertex and can be lofted directly."""
+    w = base / k
+    r = w * r_factor
+    pts = [(x0, 0.0)]
+    for j in range(k):
+        cx = x0 + w * (j + 0.5)
+        th = math.radians(angles_deg[j])
+        u = (math.sin(th), math.cos(th))   # loop direction (toward room)
+        n = (math.cos(th), -math.sin(th))  # across the loop
+        c = (cx + u[0] * depth, u[1] * depth)
+        for m in range(13):
+            phi = math.pi * (1.0 - m / 12.0)
+            pts.append((c[0] + r * (math.cos(phi) * n[0] + math.sin(phi) * u[0]),
+                        c[1] + r * (math.cos(phi) * n[1] + math.sin(phi) * u[1])))
+        if j < k - 1:
+            pts.append((x0 + w * (j + 1), valley))
+    pts.append((x0 + base, 0.0))
+    return chaikin(pts, 2)
+
+
+def goblet(x0, base, radius, neck=1.5, samples=48):
+    """Pinched base with a round open cup above it."""
+    cx = x0 + base / 2.0
+    half = min(base / 2.0, radius * 0.99)
+    cy = neck + math.sqrt(radius ** 2 - half ** 2)
+    a_left = math.atan2(neck - cy, x0 - cx)
+    sweep = 2.0 * math.pi - 2.0 * math.asin(half / radius)
+    pts = [(x0, 0.0), (x0, neck)]
+    for m in range(1, samples):
+        a = a_left - sweep * m / samples
+        pts.append((cx + radius * math.cos(a), cy + radius * math.sin(a)))
+    pts += [(x0 + base, neck), (x0 + base, 0.0)]
+    return chaikin(pts, 1)
+
+
+def flat(x0, x1, bow, t0, t1, samples=12):
+    """Part of the flat space between pleats, bowing slightly toward the room."""
+    return [(x0 + (x1 - x0) * j / samples,
+             bow * math.sin(math.pi * (t0 + (t1 - t0) * j / samples)))
+            for j in range(samples + 1)]
+
+
+def pinch_profile(key, name, space, allowance, base, group, n_rep=2, bow=0.4,
+                  note="", level="the header (top edge)", below_top=0.0):
+    """group(x0, size) -> polyline from (x0, 0) to (x0 + base, 0).
+    The size parameter is solved so the pleat uses exactly `allowance` cm."""
+    size = solve(lambda s: arclen(group(0.0, s)), allowance, 0.05, 30.0)
+    pts, attach, x = [], [], 0.0
+    for _ in range(n_rep):
+        pts += flat(x, x + space / 2.0, bow, 0.5, 1.0)
+        x += space / 2.0
+        pts += group(x, size)[1:]
+        attach.append((x + base / 2.0, 0.0))
+        x += base
+        pts += flat(x, x + space / 2.0, bow, 0.0, 0.5)[1:]
+        x += space / 2.0
+    return dict(key=key, name=name, rail="track", pole_d=0.0, pts=pts,
+                attach=attach, attach_label="hook", repeat=space + base,
+                span=x, fullness=arclen(pts) / x, note=note, level=level,
+                below_top=below_top)
+
+
+def box_profile(key, name, face, fold_depth, n_box=3, gap=0.35, inverted=False,
+                note=""):
+    """Box pleat: flat faces, fabric folded back behind each joint.
+    Layer gaps are exaggerated for legibility."""
+    d, e, sgn = 0.25, 0.15, (-1.0 if inverted else 1.0)
+    g = gap * sgn
+    pts, attach = [(d, g)], []
+    for i in range(n_box):
+        ox = i * face
+        right = ox + face
+        pts.append((right - d, g))
+        if i == n_box - 1:
+            break
+        q = fold_depth
+        pts += [(right - d + e, g / 2), (right - d, 0.0),
+                (right - q, 0.0), (right - q - e, -g / 2), (right - q, -g),
+                (right + q, -g), (right + q + e, -g / 2), (right + q, 0.0),
+                (right + d, 0.0), (right + d - e, g / 2), (right + d, g)]
+        attach.append((right, -g))
+    pts = chaikin(pts, 3)
+    span = n_box * face
+    # per repeat: one face plus four fold-depths of fabric behind the joint
+    return dict(key=key, name=name, rail="track", pole_d=0.0, pts=pts,
+                attach=attach, attach_label="hook", repeat=face, span=span,
+                fullness=(face + 4.0 * fold_depth) / face, note=note)
+
+
+# ----------------------------------------------------------- the catalogue
+
+
+def build_profiles():
+    P = []
+    P.append(wave_profile(
+        "01_wave", "Wave / Ripplefold", half_spacing=6.0, n_half=6,
+        fullness=2.0, exponent=0.75, rail="track",
+        note="Carriers alternate the fabric to the room side and the wall side."))
+    P.append(gathered_profile(
+        "02_pencil", "Pencil pleat", half_period=0.8, span_target=24.0,
+        fullness=2.5, seed=7, rail="track", hook_every=8.0,
+        note="Tight, slightly irregular gathers from corded heading tape."))
+    P.append(pinch_profile(
+        "03_pinch_single", "Single pinch pleat", space=10.0, allowance=12.0,
+        base=1.0, group=lambda x, s: lobes(x, 1.0, 1, [0], s)))
+    P.append(pinch_profile(
+        "04_pinch_double", "Double pinch pleat", space=10.0, allowance=14.0,
+        base=1.2, group=lambda x, s: lobes(x, 1.2, 2, [-18, 18], s)))
+    P.append(pinch_profile(
+        "04b_pinch_double_closed", "Double pinch pleat: closed pinch",
+        space=10.0, allowance=14.0, base=1.2,
+        group=lambda x, s: lobes(x, 1.2, 2, [0, 0], s, r_factor=0.35),
+        level="the pinch stitching (9 cm below the top)", below_top=9.0))
+    P.append(pinch_profile(
+        "05_pinch_triple", "Triple pinch (French) pleat", space=10.0,
+        allowance=18.0, base=1.5,
+        group=lambda x, s: lobes(x, 1.5, 3, [-32, 0, 32], s)))
+    P.append(pinch_profile(
+        "05b_pinch_triple_closed", "Triple pinch (French) pleat: closed pinch",
+        space=10.0, allowance=18.0, base=1.5,
+        group=lambda x, s: lobes(x, 1.5, 3, [0, 0, 0], s, r_factor=0.35),
+        level="the pinch stitching (9 cm below the top)", below_top=9.0))
+    P.append(pinch_profile(
+        "06_goblet", "Goblet pleat", space=12.0, allowance=16.0, base=1.2,
+        group=lambda x, s: goblet(x, 1.2, s)))
+    P.append(box_profile(
+        "07_box", "Box pleat", face=10.0, fold_depth=4.0))
+    P.append(box_profile(
+        "08_inverted_box", "Inverted box pleat", face=10.0, fold_depth=4.0,
+        inverted=True))
+    P.append(wave_profile(
+        "09_eyelet", "Eyelet / Grommet", half_spacing=9.0, n_half=4,
+        fullness=1.9, exponent=0.75, rail="pole", pole_d=2.8,
+        attach_label="eyelet",
+        note="Fabric passes through the rings, alternately in front of and behind the pole."))
+    P.append(wave_profile(
+        "10_tab_top", "Tab top", half_spacing=12.0, n_half=4, fullness=1.35,
+        exponent=1.0, rail="pole", pole_d=2.5, attach_label="tab",
+        note="Low fullness, soft shallow waves between fabric tabs."))
+    P.append(gathered_profile(
+        "11_rod_pocket", "Rod pocket", half_period=1.3, span_target=24.0,
+        fullness=2.6, seed=11, rail="pole", pole_d=1.6,
+        attach_label="", period_spread=0.45, amp_spread=0.5,
+        note="Sleeve bunched on the rod; drawn as a single layer."))
+    return P
+
+
+# ---------------------------------------------------------------- drawing
+
+INK, ACCENT, RAIL, GREY = "#1f3b73", "#d9480f", "#9aa0a6", "#5f6368"
+
+
+def fmt(v):
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+def render(p):
+    """Return (svg_fragment, width_mm, height_mm). 1 user unit = 1 mm."""
+    S = 10.0  # cm -> mm
+    xs = [x for x, _ in p["pts"]]
+    ys = [y for _, y in p["pts"]]
+    r = p["pole_d"] / 2.0
+    ymin = min(min(ys), -r)
+    ymax = max(max(ys), r)
+    left, top = 10.0, 26.0
+    ox = left - min(xs) * S
+    oy = top - ymin * S
+    W = (max(xs) - min(xs)) * S + left + 40.0
+    H = (ymax - ymin) * S + top + 24.0
+    X = lambda x: ox + x * S
+    Y = lambda y: oy + y * S
+    out = []
+    a = out.append
+    a(f'<rect x="0" y="0" width="{fmt(W)}" height="{fmt(H)}" fill="#ffffff"/>')
+    a(f'<text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" '
+      f'font-weight="600" fill="#202124">{p["name"]}</text>')
+    a(f'<text x="6" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="2.8" '
+      f'fill="{GREY}">Top view at {p.get("level", "the header (top edge)")} · 1:1 (mm) · fullness ≈ {p["fullness"]:.2f}'
+      f' · repeat {fmt(p["repeat"])} cm</text>')
+    # wall
+    wy = top - 6.0
+    x0, x1 = X(min(xs)) - 4, X(max(xs)) + 4
+    a(f'<line x1="{fmt(x0)}" y1="{fmt(wy)}" x2="{fmt(x1)}" y2="{fmt(wy)}" '
+      f'stroke="{GREY}" stroke-width="0.5"/>')
+    hatch = "".join(f"M{fmt(x)},{fmt(wy)} l2,-2 " for x in
+                    [x0 + 3 * i for i in range(int((x1 - x0) / 3) + 1)])
+    a(f'<path d="{hatch}" stroke="{GREY}" stroke-width="0.3"/>')
+    a(f'<text x="{fmt(x1)}" y="{fmt(wy - 3)}" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" '
+      f'font-size="2.4" fill="{GREY}">WALL / WINDOW</text>')
+    # rail
+    if p["rail"] == "pole":
+        a(f'<rect id="rail" x="{fmt(x0)}" y="{fmt(Y(-r))}" width="{fmt(x1 - x0)}" '
+          f'height="{fmt(2 * r * S)}" fill="#e8eaed" stroke="{RAIL}" stroke-width="0.4"/>')
+    else:
+        a(f'<line id="rail" x1="{fmt(x0)}" y1="{fmt(Y(0))}" x2="{fmt(x1)}" y2="{fmt(Y(0))}" '
+          f'stroke="{RAIL}" stroke-width="1.2" stroke-dasharray="3 1.5"/>')
+    # fabric
+    d = " ".join(f"{fmt(X(x))},{fmt(Y(y))}" for x, y in p["pts"])
+    a(f'<polyline id="fabric" points="{d}" fill="none" stroke="{INK}" '
+      f'stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/>')
+    # attachments
+    a('<g id="attachments">')
+    for x, y in p["attach"]:
+        a(f'<circle cx="{fmt(X(x))}" cy="{fmt(Y(y))}" r="0.9" fill="{ACCENT}"/>')
+    a("</g>")
+    # repeat dimension
+    dy = Y(ymax) + 7.0
+    rx0, rx1 = X(min(xs)), X(min(xs) + p["repeat"])
+    a(f'<path d="M{fmt(rx0)},{fmt(dy)} H{fmt(rx1)} M{fmt(rx0)},{fmt(dy - 1.5)} v3 '
+      f'M{fmt(rx1)},{fmt(dy - 1.5)} v3" stroke="#202124" stroke-width="0.3" fill="none"/>')
+    a(f'<text x="{fmt((rx0 + rx1) / 2)}" y="{fmt(dy - 1.2)}" text-anchor="middle" '
+      f'font-family="Segoe UI, Arial, sans-serif" font-size="2.6" fill="#202124">'
+      f'repeat {fmt(p["repeat"])} cm</text>')
+    # depth dimension
+    fy0, fy1 = Y(min(ys)), Y(max(ys))
+    dx = X(max(xs)) + 7.0
+    a(f'<path d="M{fmt(dx)},{fmt(fy0)} V{fmt(fy1)} M{fmt(dx - 1.5)},{fmt(fy0)} h3 '
+      f'M{fmt(dx - 1.5)},{fmt(fy1)} h3" stroke="#202124" stroke-width="0.3" fill="none"/>')
+    a(f'<text x="{fmt(dx + 2)}" y="{fmt((fy0 + fy1) / 2 + 1)}" font-family="Segoe UI, Arial, sans-serif" '
+      f'font-size="2.6" fill="#202124">depth {max(ys) - min(ys):.1f} cm</text>')
+    # legend + room label
+    ly = H - 4.0
+    a(f'<text x="6" y="{fmt(ly)}" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" '
+      f'fill="{GREY}">ROOM ↓</text>')
+    if p["attach_label"] and p["attach"]:
+        a(f'<circle cx="24" cy="{fmt(ly - 0.8)}" r="0.9" fill="{ACCENT}"/>')
+        a(f'<text x="26" y="{fmt(ly)}" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" '
+          f'fill="{GREY}">{p["attach_label"]}</text>')
+    rail_txt = f"pole Ø{fmt(p['pole_d'])} cm" if p["rail"] == "pole" else "track"
+    a(f'<text x="48" y="{fmt(ly)}" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" '
+      f'fill="{GREY}">rail: {rail_txt}</text>')
+    return "\n".join(out), W, H
+
+
+def wrap(body, W, H):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{fmt(W)}mm" height="{fmt(H)}mm" '
+            f'viewBox="0 0 {fmt(W)} {fmt(H)}">\n{body}\n</svg>\n')
+
+
+def main():
+    os.makedirs(SVG_DIR, exist_ok=True)
+    profiles = build_profiles()
+    blocks = []
+    for p in profiles:
+        body, W, H = render(p)
+        with open(os.path.join(SVG_DIR, p["key"] + ".svg"), "w", encoding="utf-8") as fh:
+            fh.write(wrap(body, W, H))
+        blocks.append((body, W, H))
+        print(f'{p["key"]:<18} fullness {p["fullness"]:.2f}  repeat {p["repeat"]:5.1f} cm  '
+              f'depth {max(y for _, y in p["pts"]) - min(y for _, y in p["pts"]):5.2f} cm')
+
+    # contact sheet, two columns
+    col_w = max(W for _, W, _ in blocks)
+    gap = 6.0
+    heights = [0.0, 0.0]
+    parts = []
+    for i, (body, W, H) in enumerate(blocks):
+        c = i % 2
+        parts.append(f'<g transform="translate({fmt(c * (col_w + gap))},{fmt(heights[c])})">\n{body}\n</g>')
+        heights[c] += H + gap
+    sheet_w, sheet_h = 2 * col_w + gap, max(heights)
+    with open(os.path.join(HERE, "all_profiles.svg"), "w", encoding="utf-8") as fh:
+        fh.write(wrap(f'<rect width="{fmt(sheet_w)}" height="{fmt(sheet_h)}" fill="#f1f3f4"/>\n'
+                      + "\n".join(parts), sheet_w, sheet_h))
+
+    data = [{k: p[k] for k in ("key", "name", "rail", "pole_d", "repeat", "span",
+                               "fullness", "attach", "pts")} for p in profiles]
+    for d, p in zip(data, profiles):
+        d["below_top"] = p.get("below_top", 0.0)
+    # fanned and closed pinch profiles must correspond vertex by vertex
+    by_key = {p["key"]: p for p in profiles}
+    for fan, closed in (("04_pinch_double", "04b_pinch_double_closed"),
+                        ("05_pinch_triple", "05b_pinch_triple_closed")):
+        a, b = by_key[fan], by_key[closed]
+        assert len(a["pts"]) == len(b["pts"]), (fan, len(a["pts"]), len(b["pts"]))
+        print(f"{fan} / {closed}: {len(a['pts'])} points each, fabric length "
+              f"{arclen(a['pts']):.2f} / {arclen(b['pts']):.2f} cm")
+    with open(os.path.join(HERE, "profiles.json"), "w", encoding="utf-8") as fh:
+        json.dump({"units": "cm", "axes": "x along rail, y toward room",
+                   "profiles": data}, fh, indent=1)
+
+
+if __name__ == "__main__":
+    main()

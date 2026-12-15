@@ -10,7 +10,7 @@ Pleated curtains for ArchViz. The add-on starts from a flat sheet of fabric and 
 "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --factory-startup --command extension build --source-dir curtain_generator --output-dir dist
 ```
 
-2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-2.0.1.zip`.
+2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-2.1.0.zip`.
 
 ## Use
 
@@ -53,7 +53,7 @@ The number of pleats/waves is fitted to the rail width, and the spacing is adjus
 ## Known limitations
 
 - **Features smaller than the mesh can carry are widened.** The panel shows a note when this happens, for example 8 mm pencil gathers are simulated as 1.1 cm at 7 mm resolution.
-- **Box and inverted box pleats:** the folded-back layers are only ~3.5 mm apart. They are pushed apart while gathering, but one or two pleats can still show a small crumple just below the stitched band.
+- **Box and inverted box pleats:** the folded-back layers are only ~3.5 mm apart. Pleats can still crumple just below the stitched band, where the fabric turns free.
 - **Settle time:** these times are for 0.6 m × 2.5 m test panels, three running at once:
 
   | Type | Vertices | Time |
@@ -72,7 +72,7 @@ The number of pleats/waves is fitted to the rail width, and the spacing is adjus
 Version 1 extruded the header straight down as a start shape and let it relax toward a flat rest state. It was slow (up to 18 min per panel), every seed gave practically the same curtain, and pinch pleats stayed as narrow separate folds. Version 2 gathers a flat sheet instead:
 
 - The curtain mesh is the **flat sheet**, which is also the cloth's rest state. (Blender's cloth Rest Shape Key does nothing in Blender 5.0–5.2, so a flat rest state can't be given any other simple way.)
-- Only the header band is **pinned**. The *Curtain Gather* Geometry Nodes modifier, before the cloth, slides every pinned vertex from the flat sheet into the header profile. The whole band gathers in step, so pleats never overtake each other; box-pleat layers are pushed apart in depth while they pass each other.
+- Only the header band is **pinned**. The *Curtain Gather* Geometry Nodes modifier, before the cloth, folds the band from the flat sheet into the header profile. It animates the fold angle, not the vertex positions: every mesh edge along the band turns towards its final heading, so the fabric keeps its length on the way (apart from turns tighter than the mesh). The whole band folds in step, so pleats never overtake each other.
 - The same modifier shows the preview before a settle.
 - **Variation** comes from the seed: the cloth's Shrink, Bend and Stretch vertex groups hold smooth seeded noise, and pleat depth varies slightly.
 - The cloth solver itself is deterministic: identical inputs give identical curtains, so all variation has to be put into the inputs.

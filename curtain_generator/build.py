@@ -4,10 +4,13 @@ Method: gather a flat sheet (see the project README for why).
   * The curtain is a FLAT sheet (u = distance along the fabric), which is
     also the cloth's rest state: no Dynamic Mesh, shape keys or anchors.
   * Only the header band is pinned. A Geometry Nodes modifier before the
-    cloth slides every pinned vertex from the flat sheet into the header
-    profile, and the fabric below gathers and drapes by itself. All pinned
-    vertices share one progress f: with per-pleat timing, neighbouring
-    pleats overtake each other on the way (see build_mesh).
+    cloth FOLDS the pinned band from the flat sheet into the header profile,
+    and the fabric below gathers and drapes by itself. What grows from 0 to 1
+    is the fold angle, not the vertex position: every mesh edge along the
+    band turns to f x its final heading, and the positions are the running
+    sum of the edges. So the fabric keeps its length on the way. (Straight
+    vertex paths squash a box pleat's return fold to nothing half-way.)
+    All pleats share one f, so they never overtake each other.
   * Variation comes from the seed: uneven shrink of the fabric (the cloth's
     Shrink vertex group), uneven bending and stretch stiffness, and small
     differences in pleat depth.
@@ -28,19 +31,15 @@ CLOTH = "Curtain Cloth"
 GATHER = "Curtain Gather"
 THICK = "Curtain Thickness"
 NODE_GROUP = "Curtain Gather"
-NODE_VERSION = 2
+NODE_VERSION = 3
 
 GATHER_START = 2.0  # frame the header starts to gather
 STIFF_NOISE = 1.0   # spread of bending / stretch stiffness around nominal
 AIR_GATHER = 1.0    # air damping while gathering; raised to c.damping afterwards
 AIR_RAMP = 20       # frames for that change
 
-ATTRS = ("cg_gather", "cg_preview", "cg_t0", "cg_dur", "cg_lift")
-
-# Box pleats fold the fabric back on itself in layers ~3.5 mm apart. While
-# gathering, those layers slide past each other in x; pushing them apart in
-# depth mid-way (lift x sin(pi f)) keeps them from crossing.
-LIFT = {"BOX": 3.0, "BOX_INVERTED": 3.0}
+ATTRS = ("cg_preview", "cg_t0", "cg_dur", "cg_row", "cg_pin", "cg_base",
+         "cg_head", "cg_len0", "cg_len1")
 
 
 # ----------------------------------------------------------------- params
@@ -105,6 +104,21 @@ def _noise(rng, x, z, scales):
 
 # ------------------------------------------------------------------- mesh
 
+def _mean_headings(pts, n):
+    """Mean heading (unwrapped, radians) of each of n equal arc-length pieces
+    of a fine polyline. Tells a +180 degree turn from a -180 degree one, which
+    the coarse mesh edges alone can't."""
+    d = np.diff(np.array(pts, dtype=float), axis=0)
+    ln = np.hypot(d[:, 0], d[:, 1])
+    keep = ln > 1e-9
+    d, ln = d[keep], ln[keep]
+    th = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+    cum = np.concatenate(([0.0], np.cumsum(ln)))
+    integral = np.concatenate(([0.0], np.cumsum(th * ln)))
+    grid = np.linspace(0.0, cum[-1], n + 1)
+    return np.diff(np.interp(grid, cum, integral)) / (cum[-1] / n)
+
+
 def build_mesh(c):
     """Return (mesh, info). The mesh is the flat sheet with UVs and the gather
     attributes; info carries the vertex groups for the caller."""
@@ -121,13 +135,16 @@ def build_mesh(c):
     depths = row_depths(secs, hd.band, height, dz_head, c.row_spacing)
     nz = len(depths)
 
-    def section_at(d):
+    heads = [_mean_headings(p, nx) for _, p in secs]
+
+    def section_at(d, data):
+        """The profile points (data=res) or headings (data=heads) at depth d."""
         if len(secs) == 1 or d <= secs[0][0]:
-            return res[0]
-        for (d0, _), (d1, _), r0, r1 in zip(secs[:-1], secs[1:], res[:-1], res[1:]):
+            return data[0]
+        for (d0, _), (d1, _), r0, r1 in zip(secs[:-1], secs[1:], data[:-1], data[1:]):
             if d0 <= d <= d1:
                 return r0 + (r1 - r0) * (d - d0) / (d1 - d0)
-        return res[-1]
+        return data[-1]
 
     # Pleat units along the rail differ in depth only, never in timing. A
     # vertex travels up to (L - width) / 2 along the rail, so even a small
@@ -141,12 +158,16 @@ def build_mesh(c):
     amp = u_amp[unit]
 
     flat = np.zeros((nz, ncol, 3))
-    gather = np.zeros((nz, ncol, 3))
     preview = np.zeros((nz, ncol, 3))
     pin = np.zeros((nz, ncol), dtype=bool)
+    # fold data of the band rows; edge i runs from vertex i to i + 1
+    head = np.zeros((nz, ncol))             # final heading of the edge
+    len0 = np.zeros((nz, ncol))             # its flat length
+    len1 = np.zeros((nz, ncol))             # its final length
+    base = np.zeros((nz, ncol, 3))          # final row centre x, first vertex y
     eps = 0.25 * dz_head
     for j, d in enumerate(depths):
-        prof = section_at(d)
+        prof = section_at(d, res)
         # Blender: X along the rail, -Y toward the room, Z up; top edge at z = 0
         flat[j, :, 0] = s - L / 2.0
         flat[j, :, 2] = -d
@@ -164,7 +185,14 @@ def build_mesh(c):
                 for x in xs:
                     rowpin |= np.abs(prof[:, 0] - x) <= half
         pin[j] = rowpin
-        gather[j, rowpin] = preview[j, rowpin]
+        ex, ey = np.diff(tx), np.diff(ty)
+        h = np.arctan2(ey, ex)
+        want = -section_at(d, heads)        # minus: y is mirrored in ty
+        head[j, :-1] = h + 2 * np.pi * np.round((want - h) / (2 * np.pi))
+        len0[j, :-1] = L / nx
+        len1[j, :-1] = np.hypot(ex, ey)
+        base[j, :, 0] = 0.5 * (tx[0] + tx[-1])
+        base[j, :, 1] = ty[0]
 
     verts = flat.reshape(-1, 3)
     faces = []
@@ -176,11 +204,15 @@ def build_mesh(c):
     me.from_pydata(verts.tolist(), [], faces)
     me.update()
     me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
-    for name, typ, data in (("cg_gather", "FLOAT_VECTOR", gather),
-                            ("cg_preview", "FLOAT_VECTOR", preview),
+    for name, typ, data in (("cg_preview", "FLOAT_VECTOR", preview),
                             ("cg_t0", "FLOAT", np.full((nz, ncol), GATHER_START)),
                             ("cg_dur", "FLOAT", np.full((nz, ncol), float(c.gather_frames))),
-                            ("cg_lift", "FLOAT", pin * LIFT.get(c.type, 0.0))):
+                            ("cg_row", "INT", np.repeat(np.arange(nz), ncol)),
+                            ("cg_pin", "FLOAT", pin.astype(float)),
+                            ("cg_base", "FLOAT_VECTOR", base),
+                            ("cg_head", "FLOAT", head),
+                            ("cg_len0", "FLOAT", len0),
+                            ("cg_len1", "FLOAT", len1)):
         at = me.attributes.new(name, typ, "POINT")
         at.data.foreach_set("vector" if typ == "FLOAT_VECTOR" else "value", data.ravel())
 
@@ -221,8 +253,11 @@ def _add_groups(ob, info):
 def node_group():
     """Geometry Nodes group shared by all curtains:
     Preview on  -> position + cg_preview (header extruded straight down)
-    Preview off -> position + cg_gather * f + cg_gather.y * cg_lift * sin(pi f),
-                   f = smoothstep(frame; cg_t0, cg_t0 + cg_dur)."""
+    Preview off -> pinned vertices fold along their row, with
+        f    = smoothstep(frame; cg_t0, cg_t0 + cg_dur)
+        edge = mix(cg_len0, cg_len1, f) * (cos, sin)(f * cg_head)
+        x    = sum of the edges before the vertex - half the row's sum + f * cg_base.x
+        y    = sum of the edges before the vertex + f * cg_base.y"""
     ng = bpy.data.node_groups.get(NODE_GROUP)
     if ng and ng.get("cg_version") == NODE_VERSION:
         return ng
@@ -235,78 +270,89 @@ def node_group():
     sk.default_value = True
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     N, Lk = ng.nodes, ng.links
-    gi, go = N.new("NodeGroupInput"), N.new("NodeGroupOutput")
-    gi.location, go.location = (-900, 0), (500, 0)
 
-    def attr(name, typ, y):
-        n = N.new("GeometryNodeInputNamedAttribute")
-        n.data_type = typ
+    def node(kind, x, y, **props):
+        n = N.new(kind)
+        n.location = (x, y)
+        for k, v in props.items():
+            setattr(n, k, v)
+        return n
+
+    def feed(socket, v):
+        if isinstance(v, bpy.types.NodeSocket):
+            Lk.new(v, socket)
+        else:
+            socket.default_value = v
+
+    def attr(name, typ, x, y):
+        n = node("GeometryNodeInputNamedAttribute", x, y, data_type=typ)
         n.inputs["Name"].default_value = name
-        n.location = (-700, y)
         return n.outputs["Attribute"]
 
-    st = N.new("GeometryNodeInputSceneTime")
-    st.location = (-700, 250)
-    t0 = attr("cg_t0", "FLOAT", 100)
-    add = N.new("ShaderNodeMath")
-    add.operation = "ADD"
-    add.location = (-450, 0)
-    Lk.new(t0, add.inputs[0])
-    Lk.new(attr("cg_dur", "FLOAT", -50), add.inputs[1])
-    mr = N.new("ShaderNodeMapRange")
-    mr.data_type = "FLOAT"
-    mr.interpolation_type = "SMOOTHSTEP"
-    mr.clamp = True
-    mr.location = (-250, 150)
-    Lk.new(st.outputs["Frame"], mr.inputs["Value"])
-    Lk.new(t0, mr.inputs["From Min"])
-    Lk.new(add.outputs[0], mr.inputs["From Max"])
-    sc = N.new("ShaderNodeVectorMath")
-    sc.operation = "SCALE"
-    sc.location = (-50, 100)
-    Lk.new(attr("cg_gather", "FLOAT_VECTOR", -200), sc.inputs[0])
-    Lk.new(mr.outputs["Result"], sc.inputs["Scale"])
-    sw = N.new("GeometryNodeSwitch")
-    sw.input_type = "VECTOR"
-    sw.location = (150, 0)
-    Lk.new(gi.outputs["Preview"], sw.inputs["Switch"])
-    # depth bulge while the layers pass each other
-    sn = N.new("ShaderNodeMath")
-    sn.operation = "MULTIPLY"
-    sn.inputs[1].default_value = math.pi
-    sn.location = (-250, -100)
-    Lk.new(mr.outputs["Result"], sn.inputs[0])
-    sin = N.new("ShaderNodeMath")
-    sin.operation = "SINE"
-    sin.location = (-100, -100)
-    Lk.new(sn.outputs[0], sin.inputs[0])
-    lm = N.new("ShaderNodeMath")
-    lm.operation = "MULTIPLY"
-    lm.location = (50, -100)
-    Lk.new(sin.outputs[0], lm.inputs[0])
-    Lk.new(attr("cg_lift", "FLOAT", -500), lm.inputs[1])
-    gy = N.new("ShaderNodeVectorMath")
-    gy.operation = "MULTIPLY"
-    gy.inputs[1].default_value = (0.0, 1.0, 0.0)
-    gy.location = (-50, -250)
-    Lk.new(attr("cg_gather", "FLOAT_VECTOR", -250), gy.inputs[0])
-    bs = N.new("ShaderNodeVectorMath")
-    bs.operation = "SCALE"
-    bs.location = (100, -250)
-    Lk.new(gy.outputs["Vector"], bs.inputs[0])
-    Lk.new(lm.outputs[0], bs.inputs["Scale"])
-    ad = N.new("ShaderNodeVectorMath")
-    ad.operation = "ADD"
-    ad.location = (100, 100)
-    Lk.new(sc.outputs["Vector"], ad.inputs[0])
-    Lk.new(bs.outputs["Vector"], ad.inputs[1])
-    Lk.new(ad.outputs["Vector"], sw.inputs["False"])
-    Lk.new(attr("cg_preview", "FLOAT_VECTOR", -350), sw.inputs["True"])
-    sp = N.new("GeometryNodeSetPosition")
-    sp.location = (330, 0)
-    Lk.new(gi.outputs["Geometry"], sp.inputs["Geometry"])
-    Lk.new(sw.outputs["Output"], sp.inputs["Offset"])
-    Lk.new(sp.outputs["Geometry"], go.inputs["Geometry"])
+    def math_(op, x, y, *args):
+        n = node("ShaderNodeMath", x, y, operation=op)
+        for sock, v in zip(n.inputs, args):
+            feed(sock, v)
+        return n.outputs[0]
+
+    def vec(op, x, y, *args):
+        n = node("ShaderNodeVectorMath", x, y, operation=op)
+        for sock, v in zip(n.inputs, args):
+            feed(sock, v)
+        return n.outputs["Vector"]
+
+    def scale(x, y, v, factor):
+        n = node("ShaderNodeVectorMath", x, y, operation="SCALE")
+        feed(n.inputs[0], v)
+        feed(n.inputs["Scale"], factor)
+        return n.outputs["Vector"]
+
+    gi, go = node("NodeGroupInput", 900, 300), node("NodeGroupOutput", 1500, 200)
+
+    # progress f
+    t0 = attr("cg_t0", "FLOAT", -1300, 200)
+    t1 = math_("ADD", -1100, 100, t0, attr("cg_dur", "FLOAT", -1300, 50))
+    mr = node("ShaderNodeMapRange", -900, 250, data_type="FLOAT",
+              interpolation_type="SMOOTHSTEP", clamp=True)
+    feed(mr.inputs["Value"], node("GeometryNodeInputSceneTime", -1300, 350).outputs["Frame"])
+    feed(mr.inputs["From Min"], t0)
+    feed(mr.inputs["From Max"], t1)
+    f = mr.outputs["Result"]
+
+    # the edge after each vertex, turned to f x its final heading
+    ang = math_("MULTIPLY", -650, 50, attr("cg_head", "FLOAT", -900, -50), f)
+    l0 = attr("cg_len0", "FLOAT", -900, -200)
+    l1 = attr("cg_len1", "FLOAT", -900, -350)
+    ln = math_("ADD", -450, -200, l0,
+               math_("MULTIPLY", -600, -300, math_("SUBTRACT", -750, -300, l1, l0), f))
+    xy = node("ShaderNodeCombineXYZ", -300, 100)
+    feed(xy.inputs["X"], math_("COSINE", -450, 100, ang))
+    feed(xy.inputs["Y"], math_("SINE", -450, -50, ang))
+    edge = scale(-100, 50, xy.outputs["Vector"], ln)
+
+    # running sum along the row, centred on the rail
+    acc = node("GeometryNodeAccumulateField", 80, 50, data_type="FLOAT_VECTOR", domain="POINT")
+    feed(acc.inputs[0], edge)
+    feed(acc.inputs[1], attr("cg_row", "INT", -100, -150))
+    half = vec("MULTIPLY", 280, -50, acc.outputs["Total"], (0.5, 0.0, 0.0))
+    pos = vec("SUBTRACT", 450, 50, acc.outputs["Trailing"], half)
+    pos = vec("ADD", 600, 50, pos,
+              scale(450, -150, attr("cg_base", "FLOAT_VECTOR", 280, -250), f))
+
+    # offset from the flat sheet, in x and y, for pinned vertices only
+    flat = vec("MULTIPLY", 600, -150, node("GeometryNodeInputPosition", 450, -300).outputs[0],
+               (1.0, 1.0, 0.0))
+    off = scale(900, 50, vec("SUBTRACT", 750, 50, pos, flat),
+                attr("cg_pin", "FLOAT", 750, -150))
+
+    sw = node("GeometryNodeSwitch", 1100, 100, input_type="VECTOR")
+    feed(sw.inputs["Switch"], gi.outputs["Preview"])
+    feed(sw.inputs["False"], off)
+    feed(sw.inputs["True"], attr("cg_preview", "FLOAT_VECTOR", 900, -150))
+    sp = node("GeometryNodeSetPosition", 1300, 200)
+    feed(sp.inputs["Geometry"], gi.outputs["Geometry"])
+    feed(sp.inputs["Offset"], sw.outputs["Output"])
+    feed(go.inputs["Geometry"], sp.outputs["Geometry"])
     return ng
 
 

@@ -107,7 +107,7 @@ class CurtainSettings(bpy.types.PropertyGroup):
                         description="Simulation length. Pinch pleats need ~300")
     gather_frames: IntProperty(name="Gather frames", default=50, min=10, soft_max=200,
                                update=_changed,
-                               description="Frames one pleat takes to gather from the flat sheet")
+                               description="Frames the header takes to fold from the flat sheet")
     damping: FloatProperty(name="Damping", default=4.0, min=0.0, soft_max=20.0, update=_changed,
                            description="Air damping after the gather; stops the curtain swinging")
     quality: IntProperty(name="Quality", default=6, min=1, soft_max=15, update=_changed)

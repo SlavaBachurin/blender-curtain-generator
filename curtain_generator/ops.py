@@ -8,6 +8,11 @@ from bpy.props import EnumProperty
 from . import build, profiles
 from .props import _guard, apply_type_defaults
 
+# The running interactive settle, shared by its operator, the stop dialog and
+# the panel. answer: None while simulating, "ASK" while the dialog is open,
+# then KEEP, PREVIEW or CONTINUE.
+settling = {"on": False, "answer": None, "frame": 0, "frames": 0, "gather_end": 0}
+
 
 def _curtain(context):
     ob = context.active_object
@@ -80,9 +85,43 @@ class CURTAIN_OT_reset_type(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class CURTAIN_OT_settle_stop(bpy.types.Operator):
+    """Choose what to do with the curtain simulated so far"""
+    bl_idname = "object.curtain_settle_stop"
+    bl_label = "Stop the simulation?"
+    bl_options = {"INTERNAL"}
+
+    choice: EnumProperty(name="Then", default="KEEP", options={"SKIP_SAVE"}, items=[
+        ("KEEP", "Keep the current shape", "Finish now: the curtain stays as it is on this frame"),
+        ("PREVIEW", "Go back to the preview", "Discard the simulation")])
+
+    @classmethod
+    def poll(cls, context):
+        return settling["on"]
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def draw(self, context):
+        lay = self.layout
+        lay.label(text=f"Paused at frame {settling['frame']} of {settling['frames']}")
+        if settling["frame"] < settling["gather_end"]:
+            lay.label(text=f"The header is still folding (until frame {settling['gather_end']})",
+                      icon="ERROR")
+        lay.column().prop(self, "choice", expand=True)
+        lay.label(text="Cancel continues the simulation")
+
+    def execute(self, context):
+        settling["answer"] = self.choice
+        return {"FINISHED"}
+
+    def cancel(self, context):
+        settling["answer"] = "CONTINUE"
+
+
 class CURTAIN_OT_settle(bpy.types.Operator):
     """Gather the flat fabric into the header and let it settle with the cloth simulation.
-    The result replaces the curtain mesh. Esc cancels"""
+    The result replaces the curtain mesh. Esc pauses: keep the shape so far or discard it"""
     bl_idname = "object.curtain_settle"
     bl_label = "Settle"
     bl_options = {"REGISTER", "UNDO"}
@@ -114,7 +153,8 @@ class CURTAIN_OT_settle(bpy.types.Operator):
         build.finish(self.ob)
         self.ob.curtain.outdated = False
         self.scene.frame_set(self.frame0)
-        self.report({"INFO"}, f"Curtain settled in {time.time() - self.t0:.0f} s")
+        early = f" (stopped at frame {self.f - 1} of {self.frames})" if self.f <= self.frames else ""
+        self.report({"INFO"}, f"Curtain settled in {time.time() - self.t0:.0f} s{early}")
 
     def _cancel(self, context):
         self.scene.frame_set(self.frame0)
@@ -135,34 +175,65 @@ class CURTAIN_OT_settle(bpy.types.Operator):
         self._timer = wm.event_timer_add(0.001, window=context.window)
         wm.modal_handler_add(self)
         wm.progress_begin(0, self.frames)
+        settling.update(on=True, answer=None, frame=0, frames=self.frames,
+                        gather_end=build.gather_end(self.ob.curtain))
+        self._redraw(context)
         return {"RUNNING_MODAL"}
+
+    def _ask(self, context):
+        """Pause and open the stop dialog; modal() picks the answer up."""
+        settling["answer"] = "ASK"
+        self.paused_at = time.time()
+        context.workspace.status_text_set("Curtain simulation paused")
+        bpy.ops.object.curtain_settle_stop("INVOKE_DEFAULT")
 
     def modal(self, context, event):
         wm = context.window_manager
-        if event.type == "ESC":
-            self._end(context)
-            self._cancel(context)
-            self.report({"WARNING"}, "Settle cancelled")
-            return {"CANCELLED"}
-        if event.type != "TIMER":
+        # Esc also reopens the dialog, should it ever close without an answer
+        if event.type == "ESC" and event.value == "PRESS" and self.f > 1:
+            self._ask(context)
             return {"RUNNING_MODAL"}
+        if event.type != "TIMER" or settling["answer"] == "ASK":
+            return {"RUNNING_MODAL"}
+        if settling["answer"]:
+            answer, settling["answer"] = settling["answer"], None
+            self.t0 += time.time() - self.paused_at      # the pause is not settle time
+            if answer == "KEEP":
+                self._end(context)
+                self._finish(context)
+                return {"FINISHED"}
+            if answer == "PREVIEW":
+                self._end(context)
+                self._cancel(context)
+                self.report({"WARNING"}, "Settle cancelled")
+                return {"CANCELLED"}
         done = self._step()
+        settling["frame"] = self.f - 1
         wm.progress_update(self.f)
         el = time.time() - self.t0
         left = el / max(self.f - 1, 1) * (self.frames - self.f + 1)
         context.workspace.status_text_set(
-            f"Settling curtain: frame {self.f - 1}/{self.frames}, ~{left:.0f} s left (Esc to cancel)")
+            f"Settling curtain: frame {self.f - 1}/{self.frames}, ~{left:.0f} s left (Esc to stop)")
         if done:
             self._end(context)
             self._finish(context)
             return {"FINISHED"}
         return {"RUNNING_MODAL"}
 
+    @staticmethod
+    def _redraw(context):
+        """The panel swaps its buttons for a hint while the settle runs."""
+        for area in context.screen.areas:
+            area.tag_redraw()
+
     def _end(self, context):
+        settling["on"] = False
+        self._redraw(context)
         wm = context.window_manager
         wm.event_timer_remove(self._timer)
         wm.progress_end()
         context.workspace.status_text_set(None)
 
 
-classes = (CURTAIN_OT_add, CURTAIN_OT_rebuild, CURTAIN_OT_reset_type, CURTAIN_OT_settle)
+classes = (CURTAIN_OT_add, CURTAIN_OT_rebuild, CURTAIN_OT_reset_type,
+           CURTAIN_OT_settle_stop, CURTAIN_OT_settle)

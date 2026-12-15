@@ -17,7 +17,7 @@ Pleated curtains for ArchViz. The add-on starts from a flat sheet of fabric and 
 1. Put the 3D cursor where the **top edge of the curtain, centred on the rail** should be.
 2. **Add › Mesh › Curtain** and pick a pleat type. The object's origin is that top-centre point; the curtain hangs down −Z with the room side toward −Y. Rotate the object about Z to face your window.
 3. Set the curtain up in **Sidebar (N) › Curtain**. Until it is settled, the curtain shows a **preview**: the header extruded straight down. With **Live update** on, the preview rebuilds as you change settings.
-4. Press **Settle**. The viewport shows the flat fabric gathering into the header and settling, the status bar shows progress, and **Esc** cancels. When it finishes, the curtain mesh is replaced by the settled shape: a single layer of faces with no thickness (see [Adding thickness](#adding-thickness)).
+4. Press **Settle**. The viewport shows the flat fabric gathering into the header and settling, and the status bar shows progress. If the curtain already looks right, press **Esc** to stop early: the simulation pauses and asks whether to keep the current shape or go back to the preview (**Cancel** continues the simulation). When it finishes, the curtain mesh is replaced by the settled shape: a single layer of faces with no thickness (see [Adding thickness](#adding-thickness)).
 5. Changing settings on a settled curtain marks it as outdated. Press **Settle Again** to redo it, or **Preview** to go back to the preview.
 
 Each curtain object is one panel. For a pair, add two curtains. Any objects in the scene with a Collision modifier (sills, walls, a floor) take part in the settle.

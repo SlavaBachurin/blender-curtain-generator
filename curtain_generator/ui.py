@@ -2,6 +2,7 @@
 
 import bpy
 
+from .ops import settling
 from .props import FIELDS
 
 
@@ -69,6 +70,9 @@ class CURTAIN_PT_main(bpy.types.Panel):
 
         if tuple(round(s, 4) for s in ob.scale) != (1.0, 1.0, 1.0):
             lay.label(text="Apply the object scale: sizes are real-world", icon="ERROR")
+        if settling["on"]:
+            lay.label(text="Simulating: press Esc to stop", icon="INFO")
+            return
         col = lay.column(align=True)
         col.scale_y = 1.4
         if c.state == "SETTLED":

@@ -23,7 +23,7 @@ from curtain_generator import profiles  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 opt = dict(settle="0", types=",".join(t[0] for t in profiles.TYPES), width="0.6",
-           out="tests/out", frames="0", height="2.5")
+           out="tests/out", frames="0", height="2.5", set="")
 for k, v in zip(argv[0::2], argv[1::2]):
     opt[k.lstrip("-")] = v
 out = os.path.join(os.path.dirname(HERE), opt["out"])
@@ -55,6 +55,9 @@ for t in opt["types"].split(","):
     c.height = float(opt["height"])
     if int(opt["frames"]):
         c.frames = int(opt["frames"])
+    for kv in filter(None, opt["set"].split(",")):   # --set damping=1,resolution=0.02
+        k, v = kv.split("=")
+        setattr(c, k, type(getattr(c, k))(float(v)))
     t_build = time.time() - t0
     r = dict(verts=c.vert_count, fabric_width=round(c.fabric_width, 3), notes=c.notes,
              build_s=round(t_build, 2), frames=c.frames, res=c.resolution)
@@ -69,6 +72,7 @@ for t in opt["types"].split(","):
         r["hem_width"] = round(max(v.x for v in hem) - min(v.x for v in hem), 3)
         r["hem_depth"] = round(max(v.y for v in hem) - min(v.y for v in hem), 3)
         r["drop"] = round(-min(zs) - c.height, 4)
+        r["set"] = opt["set"]
     h = c.height
     cam.location = (-0.55 * 2.4, -1.0 * 2.4, -h / 2 + 0.1)
     cam.rotation_euler = (math.radians(88), 0, math.radians(-29))

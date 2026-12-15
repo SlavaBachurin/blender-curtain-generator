@@ -1,4 +1,4 @@
-"""Operators: add a curtain, rebuild its start shape, settle it."""
+"""Operators: add a curtain, rebuild its preview, settle it."""
 
 import time
 
@@ -44,9 +44,9 @@ class CURTAIN_OT_add(bpy.types.Operator):
 
 
 class CURTAIN_OT_rebuild(bpy.types.Operator):
-    """Rebuild the start shape from the settings (discards a settled result)"""
+    """Rebuild the curtain from the settings and show the preview (discards a settled result)"""
     bl_idname = "object.curtain_rebuild"
-    bl_label = "Rebuild Start Shape"
+    bl_label = "Rebuild Preview"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -81,7 +81,7 @@ class CURTAIN_OT_reset_type(bpy.types.Operator):
 
 
 class CURTAIN_OT_settle(bpy.types.Operator):
-    """Rebuild the start shape and let the fabric settle with the cloth simulation.
+    """Gather the flat fabric into the header and let it settle with the cloth simulation.
     The result replaces the curtain mesh. Esc cancels"""
     bl_idname = "object.curtain_settle"
     bl_label = "Settle"

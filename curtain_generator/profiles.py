@@ -9,7 +9,7 @@ returned in metres. Plan-view axes: x along the rail, y = 0 on the rail line,
 `header(p)` is the entry point. It takes a parameter dict (see DEFAULTS) and
 returns a Header with:
     sections   [(depth below top, polyline)] - lofted top to bottom; rows below
-               the last section use the last one (the prism start shape)
+               the last section use the last one (the preview)
     band       depth of the held header, m
     pin        pinning rule: ("band",) or ("spots", depth, [x...], half_width)
     helpers    rod / tab geometry to add next to the curtain
@@ -36,34 +36,42 @@ TYPES = [
     ("ROD_POCKET", "Rod pocket", "Sleeve bunched on a rod"),
 ]
 
-# Per-type defaults (cm unless stated). Applied when the type changes.
+# Per-type presets (cm unless stated), applied when the type changes:
+# heading values, then the mesh (res = spacing along the fabric, row = row
+# spacing below the header) and the simulation (frames; gather_frames = frames one
+# pleat takes to gather). Simple wave-like headings settle well on a coarse
+# mesh; pinches, goblets, boxes and gathers need about 1 cm along the fabric
+# for a clean header.
 DEFAULTS = {
     "WAVE": dict(fullness=2.0, spacing=6.0, roundness=0.75, header_depth=3.0,
-                 res=2.0, frames=150),
+                 res=2.0, row=3.5, frames=200, gather_frames=50),
     "PENCIL": dict(fullness=2.5, gather=0.8, spacing=8.0, header_depth=7.5,
-                   res=0.5, frames=200),
+                   res=0.7, row=3.5, frames=250, gather_frames=60),
     "PINCH_SINGLE": dict(spacing=10.0, allowance=12.0, pinch_width=1.0,
-                         header_depth=10.0, res=0.5, frames=250),
+                         header_depth=10.0, res=1.0, row=3.5, frames=300, gather_frames=60),
     "PINCH_DOUBLE": dict(spacing=10.0, allowance=14.0, pinch_width=1.2, fan_angle=18.0,
-                         pinch_height=9.0, res=0.4, frames=300),
+                         pinch_height=9.0, res=1.0, row=3.5, frames=300, gather_frames=60),
     "PINCH_TRIPLE": dict(spacing=10.0, allowance=18.0, pinch_width=1.5, fan_angle=32.0,
-                         pinch_height=9.0, res=0.4, frames=300),
+                         pinch_height=9.0, res=1.0, row=3.5, frames=300, gather_frames=60),
     "GOBLET": dict(spacing=12.0, cup_diameter=4.5, pinch_width=1.2, header_depth=10.0,
-                   res=0.5, frames=250),
-    "BOX": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=0.5, frames=250),
-    "BOX_INVERTED": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=0.5, frames=250),
+                   res=1.0, row=3.5, frames=300, gather_frames=60),
+    "BOX": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=1.0, row=3.5,
+                frames=300, gather_frames=60),
+    "BOX_INVERTED": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=1.0, row=3.5,
+                         frames=300, gather_frames=60),
     "EYELET": dict(fullness=1.9, spacing=9.0, pole_diameter=2.8, eyelet_diameter=4.0,
-                   roundness=0.75, res=2.0, frames=150),
+                   roundness=0.75, res=2.0, row=4.0, frames=200, gather_frames=50),
     "TAB_TOP": dict(fullness=1.35, spacing=12.0, pole_diameter=2.5, tab_width=4.0,
-                    tab_length=6.0, res=2.0, frames=150),
+                    tab_length=6.0, res=2.0, row=4.0, frames=200, gather_frames=50),
     "ROD_POCKET": dict(fullness=2.6, gather=1.3, pole_diameter=1.6, ruffle=0.0,
-                       res=0.5, frames=200),
+                       res=0.8, row=3.5, frames=250, gather_frames=60),
 }
 
-# The narrowest feature the cloth mesh can carry, in mesh spacings. Smaller
-# features are widened for the simulation (see Header.notes).
-MIN_PINCH_SPACINGS = 7.5   # a pinch of 3 cm at 4 mm spacing (tested in the prototype)
-MIN_GATHER_SPACINGS = 4.0  # half a gather wave
+# The narrowest feature the mesh can carry, in mesh spacings. Pinned header
+# loops are placed exactly, so they need few; smaller ones are widened (see
+# Header.notes).
+MIN_PINCH_SPACINGS = 1.0
+MIN_GATHER_SPACINGS = 1.5
 
 
 @dataclass
@@ -137,14 +145,18 @@ def alternating_waves(half_spacings, amps, exponent=1.0, samples=24):
     return pts, x
 
 
-def even_count(span, size, minimum=2):
-    return max(minimum, 2 * round(span / (2.0 * size)))
+def odd_count(span, size, minimum=3):
+    """Odd number of half-waves nearest span / size: the first and the last
+    half-wave then lie on the same side (the room side), so both edges of the
+    panel look alike. The attachment count (half-waves + 1) is even."""
+    n = 2 * round((span / size - 1.0) / 2.0) + 1
+    return max(minimum, n)
 
 
 # ------------------------------------------------------------ the profiles
 
 def wave_profile(span, half_spacing, fullness, exponent):
-    n = even_count(span, half_spacing)
+    n = odd_count(span, half_spacing)
     hs = span / n
     f = lambda a: arclen(alternating_waves([hs] * n, [a] * n, exponent)[0]) / span
     amp = solve(f, fullness, 0.01, 60.0)
@@ -155,7 +167,7 @@ def wave_profile(span, half_spacing, fullness, exponent):
 def gathered_profile(span, half_period, fullness, seed, period_spread=0.3, amp_spread=0.35):
     """Irregular gathers (pencil, rod pocket). Seeded, so repeatable."""
     rng = random.Random(seed)
-    n = max(2, round(span / half_period))
+    n = odd_count(span, half_period)
     sp = [1.0 + period_spread * (2.0 * rng.random() - 1.0) for _ in range(n)]
     k = span / sum(sp)
     sp = [s * k for s in sp]

@@ -23,6 +23,7 @@ Typical values: carrier spacing 6 cm (repeat 12 cm), fullness 2.0, depth ~10 cm
 Controls in UI: fullness (1.6–2.6), carrier spacing (5–10 cm), lobe roundness, randomness
 Pin band: only the top edge at the carriers (snap tape is soft, ~3 cm); folds hold by fullness, not stiffness
 Notes: very regular, symmetrical S-curve; the fabric crosses the rail at every carrier.
+       Odd number of half-waves (even carrier count): both edge waves bulge toward the room.
        Depth follows from fullness and carrier spacing.
        Hangs as clean vertical columns; the hem barely flares.
 ```
@@ -150,9 +151,10 @@ Name: Eyelet / Grommet
 Priority: high (residential, very common with ready-made curtains)
 Top view: svg/09_eyelet.svg
 Typical values: pole Ø 2.8 cm, eyelet spacing on the pole 9 cm (repeat 18 cm), fullness 1.9, depth ~13 cm
-Controls in UI: fullness, eyelet spacing, pole diameter, eyelet diameter, even count enforced
+Controls in UI: fullness, eyelet spacing, pole diameter, eyelet diameter, even eyelet count enforced
 Pin band: a ring of fabric around each eyelet (~4 cm interlining); fabric between eyelets is free
-Notes: large, deep, soft waves. The count must be even so both edges turn back to the wall.
+Notes: large, deep, soft waves. The eyelet count must be even (an odd number of half-waves), so the first and last
+       waves both bulge toward the room and both edges turn back to the wall.
        The top edge between eyelets sags slightly, which the simulation produces naturally.
 ```
 

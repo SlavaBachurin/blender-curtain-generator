@@ -11,7 +11,7 @@ _guard = {"busy": False}
 
 
 def _changed(self, context):
-    """Any setting changed: rebuild the prism, or mark a settled curtain outdated."""
+    """Any setting changed: rebuild the preview, or mark a settled curtain outdated."""
     if _guard["busy"] or not self.is_curtain:
         return
     ob = self.id_data
@@ -27,17 +27,19 @@ def apply_type_defaults(c):
     _guard["busy"] = True
     try:
         for k, v in d.items():
-            if k == "frames":
-                c.frames = v
+            if k in ("frames", "gather_frames"):
+                setattr(c, k, v)
             elif k in ("fullness", "roundness"):
                 setattr(c, k, v)
             elif k == "fan_angle":
                 c.fan_angle = math.radians(v)
             elif k == "res":
                 c.resolution = v / 100.0
+            elif k == "row":
+                c.row_spacing = v / 100.0
             else:
                 setattr(c, k, v / 100.0)
-        c.quality = 8 if c.type.startswith("PINCH") or c.type.startswith("BOX") else 6
+        c.quality = 6
     finally:
         _guard["busy"] = False
 
@@ -84,16 +86,30 @@ class CurtainSettings(bpy.types.PropertyGroup):
     tab_width: L("Tab width", 0.04, 0.015, 0.12)
     tab_length: L("Tab drop", 0.06, 0.02, 0.2, "Pole centre above the top edge")
     ruffle: L("Ruffle height", 0.0, 0.0, 0.15, "Heading above the rod")
-    seed: IntProperty(name="Seed", default=1, min=0, update=_changed)
-    noise: L("Imperfections", 0.003, 0.0, 0.02, "Amplitude of seeded irregularities below the header")
+    seed: IntProperty(name="Seed", default=1, min=0, update=_changed,
+                      description="Change for a different variant of the same curtain")
+    unevenness: FloatProperty(name="Fabric unevenness", default=0.015, min=0.0, soft_max=0.05,
+                              max=0.2, subtype="FACTOR", precision=3, update=_changed,
+                              description="Largest local shrink of the fabric (0.015 = 1.5%). "
+                              "Uneven fabric is what makes two curtains hang differently; "
+                              "above ~0.03 it looks crumpled")
+    irregularity: FloatProperty(name="Pleat irregularity", default=0.15, min=0.0, max=0.5,
+                                subtype="FACTOR", update=_changed,
+                                description="Random +- change of each pleat's depth")
 
     # mesh
     resolution: L("Resolution", 0.02, 0.002, 0.05, "Vertex spacing along the fabric")
-    row_spacing: L("Row spacing", 0.02, 0.005, 0.06, "Vertex spacing from top to hem")
+    row_spacing: L("Row spacing", 0.035, 0.005, 0.1, "Vertex spacing from the header to the hem "
+                   "(the header band uses the resolution, up to 1.5 cm)")
 
     # simulation
-    frames: IntProperty(name="Frames", default=150, min=20, soft_max=600, update=_changed,
+    frames: IntProperty(name="Frames", default=200, min=20, soft_max=600, update=_changed,
                         description="Simulation length. Pinch pleats need ~300")
+    gather_frames: IntProperty(name="Gather frames", default=50, min=10, soft_max=200,
+                               update=_changed,
+                               description="Frames one pleat takes to gather from the flat sheet")
+    damping: FloatProperty(name="Damping", default=4.0, min=0.0, soft_max=20.0, update=_changed,
+                           description="Air damping after the gather; stops the curtain swinging")
     quality: IntProperty(name="Quality", default=6, min=1, soft_max=15, update=_changed)
     mass: FloatProperty(name="Fabric weight", default=0.3, min=0.01, soft_max=2.0, unit="MASS",
                         description="Vertex mass (cloth setting)", update=_changed)
@@ -108,7 +124,7 @@ class CurtainSettings(bpy.types.PropertyGroup):
     add_hardware: BoolProperty(name="Rod, rings and tabs", default=True, update=_changed,
                                description="Add simple pole, eyelet rings and tab loops")
     auto_update: BoolProperty(name="Live update", default=True,
-                              description="Rebuild the start shape whenever a setting changes")
+                              description="Rebuild the preview whenever a setting changes")
 
     # state
     state: EnumProperty(items=[("PRISM", "Start shape", ""), ("SETTLED", "Settled", "")],

@@ -93,7 +93,8 @@ def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
                      period_spread=0.3, amp_spread=0.35, note=""):
     """Irregular small gathers (pencil, rod pocket). Seeded, so repeatable."""
     rng = random.Random(seed)
-    n = max(2, round(span_target / half_period))
+    # odd, so the first and last gathers lie on the same (room) side
+    n = max(3, 2 * round((span_target / half_period - 1.0) / 2.0) + 1)
     spacings = jitter(rng, n, half_period, period_spread)
     rel_amps = jitter(rng, n, 1.0, amp_spread)
     span = sum(spacings)
@@ -213,7 +214,7 @@ def box_profile(key, name, face, fold_depth, n_box=3, gap=0.35, inverted=False,
 def build_profiles():
     P = []
     P.append(wave_profile(
-        "01_wave", "Wave / Ripplefold", half_spacing=6.0, n_half=6,
+        "01_wave", "Wave / Ripplefold", half_spacing=6.0, n_half=7,
         fullness=2.0, exponent=0.75, rail="track",
         note="Carriers alternate the fabric to the room side and the wall side."))
     P.append(gathered_profile(
@@ -249,12 +250,12 @@ def build_profiles():
         "08_inverted_box", "Inverted box pleat", face=10.0, fold_depth=4.0,
         inverted=True))
     P.append(wave_profile(
-        "09_eyelet", "Eyelet / Grommet", half_spacing=9.0, n_half=4,
+        "09_eyelet", "Eyelet / Grommet", half_spacing=9.0, n_half=5,
         fullness=1.9, exponent=0.75, rail="pole", pole_d=2.8,
         attach_label="eyelet",
         note="Fabric passes through the rings, alternately in front of and behind the pole."))
     P.append(wave_profile(
-        "10_tab_top", "Tab top", half_spacing=12.0, n_half=4, fullness=1.35,
+        "10_tab_top", "Tab top", half_spacing=12.0, n_half=5, fullness=1.35,
         exponent=1.0, rail="pole", pole_d=2.5, attach_label="tab",
         note="Low fullness, soft shallow waves between fabric tabs."))
     P.append(gathered_profile(

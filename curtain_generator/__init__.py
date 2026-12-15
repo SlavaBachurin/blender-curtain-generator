@@ -1,4 +1,4 @@
-"""Curtain Generator: procedural pleated headers settled by cloth simulation.
+"""Curtain Generator: a flat sheet gathered into a pleated header by cloth simulation.
 
 Add > Mesh > Curtain, then View3D > Sidebar > Curtain > Settle.
 """

@@ -120,7 +120,6 @@ class CurtainSettings(bpy.types.PropertyGroup):
     self_collision: BoolProperty(name="Self collision", default=True, update=_changed)
 
     # output
-    thickness: L("Thickness", 0.001, 0.0, 0.01, "Solidify thickness added after settling")
     add_hardware: BoolProperty(name="Rod, rings and tabs", default=True, update=_changed,
                                description="Add simple pole, eyelet rings and tab loops")
     auto_update: BoolProperty(name="Live update", default=True,

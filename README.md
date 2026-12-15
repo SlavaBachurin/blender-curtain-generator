@@ -17,7 +17,7 @@ Pleated curtains for ArchViz. The add-on starts from a flat sheet of fabric and 
 1. Put the 3D cursor where the **top edge of the curtain, centred on the rail** should be.
 2. **Add › Mesh › Curtain** and pick a pleat type. The object's origin is that top-centre point; the curtain hangs down −Z with the room side toward −Y. Rotate the object about Z to face your window.
 3. Set the curtain up in **Sidebar (N) › Curtain**. Until it is settled, the curtain shows a **preview**: the header extruded straight down. With **Live update** on, the preview rebuilds as you change settings.
-4. Press **Settle**. The viewport shows the flat fabric gathering into the header and settling, the status bar shows progress, and **Esc** cancels. When it finishes, the curtain mesh is replaced by the settled shape, with a Solidify modifier for thickness.
+4. Press **Settle**. The viewport shows the flat fabric gathering into the header and settling, the status bar shows progress, and **Esc** cancels. When it finishes, the curtain mesh is replaced by the settled shape: a single layer of faces with no thickness (see [Adding thickness](#adding-thickness)).
 5. Changing settings on a settled curtain marks it as outdated. Press **Settle Again** to redo it, or **Preview** to go back to the preview.
 
 Each curtain object is one panel. For a pair, add two curtains. Any objects in the scene with a Collision modifier (sills, walls, a floor) take part in the settle.
@@ -49,6 +49,18 @@ The number of pleats/waves is fitted to the rail width, and the spacing is adjus
 - **Resolution / Row spacing:** vertex spacing along the fabric and from the header to the hem. Each type sets its own: 2 cm × 3.5–4 cm for wave, eyelet and tab top; 0.7–1 cm × 3.5 cm for pinches, goblets, boxes and gathers. The header band always uses the resolution (at most 1.5 cm) for its rows. Halving the resolution roughly doubles the vertex count and more than doubles the settle time.
 - **Frames, Gather frames, Damping:** simulation length; how long one pleat takes to gather from the flat sheet; and the air damping after the gather, which stops the curtain swinging (it starts out much wider than the rail). Pinch pleats need ~300 frames.
 - **Fabric weight, Bending stiffness, Stretch stiffness:** the usual cloth settings. Stretch stiffness is set high (40) on purpose, so the hem barely drops under the fabric's weight. The fabric is cut longer by half the unevenness, so after it shrinks the hem lands at the set height.
+
+## Adding thickness
+
+The curtain is a single layer of faces, to keep the triangle count low for real-time use. Two things follow from that:
+
+- **In a game engine,** back faces are usually hidden, so the curtain disappears from one side. Make its material two-sided (in Unreal Engine: the **Two Sided** option in the material's details).
+- **For close-up renders,** where the hem and side edges should look solid, add the thickness yourself after settling:
+  1. Select the curtain and choose **Properties › Modifiers › Add Modifier › Generate › Solidify**.
+  2. Set **Thickness** to 0.001 m (1 mm) and **Offset** to 0, so it grows equally to both sides.
+  3. Leave **Even Thickness** off: it makes spikes at tight folds.
+
+Solidify more than doubles the triangles. Skip it for sheers: light would pass through two surfaces instead of one, and the fabric would look darker. The modifier stays on the object through **Settle Again** and does not affect the simulation.
 
 ## Known limitations
 

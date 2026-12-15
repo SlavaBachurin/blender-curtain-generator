@@ -65,7 +65,6 @@ class CURTAIN_PT_main(bpy.types.Panel):
         col.prop(c, "tension")
         box.prop(c, "self_collision")
 
-        lay.prop(c, "thickness")
         lay.prop(c, "auto_update")
 
         if tuple(round(s, 4) for s in ob.scale) != (1.0, 1.0, 1.0):

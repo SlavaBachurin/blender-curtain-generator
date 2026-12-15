@@ -29,7 +29,7 @@ from . import profiles
 
 CLOTH = "Curtain Cloth"
 GATHER = "Curtain Gather"
-THICK = "Curtain Thickness"
+OLD_THICK = "Curtain Thickness"     # Solidify that earlier versions added
 NODE_GROUP = "Curtain Gather"
 NODE_VERSION = 3
 
@@ -547,7 +547,7 @@ def rebuild(ob):
     c = ob.curtain
     me, info = build_mesh(c)
     old = ob.data
-    for m in [m for m in ob.modifiers if m.name in (CLOTH, GATHER, THICK)]:
+    for m in [m for m in ob.modifiers if m.name in (CLOTH, GATHER, OLD_THICK)]:
         ob.modifiers.remove(m)
     _clear_keys(ob)
     ob.vertex_groups.clear()
@@ -560,6 +560,8 @@ def rebuild(ob):
     gm.node_group = node_group()
     ob.modifiers.move(len(ob.modifiers) - 1, 0)
     mod = setup_cloth(ob, c)
+    # ahead of the user's own modifiers (Solidify...): simulate the bare sheet
+    ob.modifiers.move(len(ob.modifiers) - 1, 1)
     # Until a settle starts, show the preview as it is: the cloth stays off,
     # so scrubbing the timeline changes nothing.
     mod.show_viewport = mod.show_render = False
@@ -589,25 +591,25 @@ def prepare_settle(ob):
 def finish(ob):
     """Replace the cloth object by its current evaluated (settled) shape."""
     c = ob.curtain
+    # the user's own modifiers stay on the object: keep them out of the mesh
+    shown = [m for m in ob.modifiers if m.name not in (CLOTH, GATHER) and m.show_viewport]
+    for m in shown:
+        m.show_viewport = False
     dg = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    for m in shown:
+        m.show_viewport = True
     for name in ATTRS:
         at = me.attributes.get(name)
         if at:
             me.attributes.remove(at)
     me.name = ob.name
     old = ob.data
-    for m in [m for m in ob.modifiers if m.name in (CLOTH, GATHER, THICK)]:
+    for m in [m for m in ob.modifiers if m.name in (CLOTH, GATHER)]:
         ob.modifiers.remove(m)
     _clear_keys(ob)
     ob.data = me
     ob.vertex_groups.clear()             # group names live on the mesh
     if old.users == 0:
         bpy.data.meshes.remove(old)
-    if c.thickness > 0:
-        sol = ob.modifiers.new(THICK, "SOLIDIFY")
-        sol.thickness = c.thickness
-        sol.offset = 0.0
-        sol.use_even_offset = False      # even thickness spikes at 180° folds
-        sol.use_quality_normals = True
     c.state = "SETTLED"

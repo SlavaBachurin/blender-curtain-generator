@@ -23,13 +23,11 @@ def _changed(self, context):
 
 
 def apply_type_defaults(c):
-    d = profiles.DEFAULTS[c.type]
+    d = {**profiles.FABRIC, **profiles.DEFAULTS[c.type]}
     _guard["busy"] = True
     try:
         for k, v in d.items():
-            if k in ("frames", "gather_frames"):
-                setattr(c, k, v)
-            elif k in ("fullness", "roundness"):
+            if k in profiles.FABRIC or k in ("frames", "gather_frames", "fullness", "roundness"):
                 setattr(c, k, v)
             elif k == "fan_angle":
                 c.fan_angle = math.radians(v)
@@ -83,6 +81,10 @@ class CurtainSettings(bpy.types.PropertyGroup):
     fold_depth: L("Fold depth", 0.04, 0.01, 0.15)
     pole_diameter: L("Pole diameter", 0.028, 0.008, 0.08)
     eyelet_diameter: L("Eyelet diameter", 0.04, 0.02, 0.1)
+    eyelet_margin: L("Fabric above eyelets", 0.025, 0.0, 0.1,
+                     "From the top edge of the fabric to the eyelet ring")
+    edge: L("Edge offset", 0.03, 0.005, 0.1, "How far past the outer eyelet the side edge ends, along "
+            "the pole. The fabric runs straight from the eyelet to the back of the curtain")
     tab_width: L("Tab width", 0.04, 0.015, 0.12)
     tab_length: L("Tab drop", 0.06, 0.02, 0.2, "Pole centre above the top edge")
     ruffle: L("Ruffle height", 0.0, 0.0, 0.15, "Heading above the rod")
@@ -115,6 +117,10 @@ class CurtainSettings(bpy.types.PropertyGroup):
                         description="Vertex mass (cloth setting)", update=_changed)
     bending: FloatProperty(name="Bending stiffness", default=0.5, min=0.0, soft_max=20.0,
                            update=_changed)
+    header_stiffness: FloatProperty(
+        name="Header stiffness", default=0.0, min=0.0, soft_max=200.0, update=_changed,
+        description="Bending stiffness of the top 10 cm, like a sewn-in stiffening band. It keeps "
+        "the top edge from sagging between the fixings. 0 = the same as the fabric")
     tension: FloatProperty(name="Stretch stiffness", default=40.0, min=1.0, soft_max=200.0,
                            update=_changed)
     self_collision: BoolProperty(name="Self collision", default=True, update=_changed)
@@ -151,7 +157,8 @@ FIELDS = {
     "BOX": [("face", None), ("fold_depth", None), ("header_depth", "Stitched depth")],
     "BOX_INVERTED": [("face", None), ("fold_depth", None), ("header_depth", "Stitched depth")],
     "EYELET": [("fullness", None), ("spacing", "Eyelet spacing"), ("roundness", None),
-               ("pole_diameter", None), ("eyelet_diameter", None)],
+               ("edge", None), ("pole_diameter", None), ("eyelet_diameter", None),
+               ("eyelet_margin", None)],
     "TAB_TOP": [("fullness", None), ("spacing", "Tab spacing"), ("pole_diameter", None),
                 ("tab_width", None), ("tab_length", None)],
     "ROD_POCKET": [("fullness", None), ("gather", None), ("pole_diameter", None),

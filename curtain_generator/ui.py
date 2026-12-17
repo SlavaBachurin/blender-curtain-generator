@@ -63,6 +63,7 @@ class CURTAIN_PT_main(bpy.types.Panel):
         col = box.column(align=True)
         col.prop(c, "mass")
         col.prop(c, "bending")
+        col.prop(c, "header_stiffness")
         col.prop(c, "tension")
         box.prop(c, "self_collision")
 

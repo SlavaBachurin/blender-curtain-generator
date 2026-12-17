@@ -150,12 +150,15 @@ Notes: the mirror image of the box pleat: the folds meet on the room side, the b
 Name: Eyelet / Grommet
 Priority: high (residential, very common with ready-made curtains)
 Top view: svg/09_eyelet.svg
-Typical values: pole Ø 2.8 cm, eyelet spacing on the pole 9 cm (repeat 18 cm), fullness 1.9, depth ~13 cm
-Controls in UI: fullness, eyelet spacing, pole diameter, eyelet diameter, even eyelet count enforced
-Pin band: a ring of fabric around each eyelet (~4 cm interlining); fabric between eyelets is free
+Typical values: pole Ø 2.8 cm, eyelet spacing on the pole 9 cm (repeat 18 cm), fullness 1.9, depth ~13 cm,
+          2.5 cm of fabric above the eyelet rings
+Controls in UI: fullness, eyelet spacing, edge offset, pole diameter, eyelet diameter, fabric above eyelets, even eyelet count enforced
+Pin band: a ring of fabric around each eyelet (~4 cm interlining); fabric between eyelets is free,
+          but the top 10 cm is stiffened (interlining), so it doesn't sag
 Notes: large, deep, soft waves. The eyelet count must be even (an odd number of half-waves), so the first and last
        waves both bulge toward the room and both edges turn back to the wall.
-       The top edge between eyelets sags slightly, which the simulation produces naturally.
+       Past the first and last eyelet the fabric runs straight to the back of the curtain; the side edge ends
+       3 cm further along the pole.
 ```
 
 ## 10 · Tab top

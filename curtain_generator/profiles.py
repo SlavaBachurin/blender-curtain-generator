@@ -60,12 +60,20 @@ DEFAULTS = {
     "BOX_INVERTED": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=1.0, row=3.5,
                          frames=300, gather_frames=60),
     "EYELET": dict(fullness=1.9, spacing=9.0, pole_diameter=2.8, eyelet_diameter=4.0,
-                   roundness=0.75, res=2.0, row=4.0, frames=200, gather_frames=50),
+                   eyelet_margin=2.5, edge=3.0,
+                   roundness=0.75, res=2.0, row=4.0, frames=200, gather_frames=50,
+                   mass=1.0, bending=2.0, tension=80.0, header_stiffness=100.0),
     "TAB_TOP": dict(fullness=1.35, spacing=12.0, pole_diameter=2.5, tab_width=4.0,
                     tab_length=6.0, res=2.0, row=4.0, frames=200, gather_frames=50),
     "ROD_POCKET": dict(fullness=2.6, gather=1.3, pole_diameter=1.6, ruffle=0.0,
                        res=0.8, row=3.5, frames=250, gather_frames=60),
 }
+
+# The fabric (cloth settings, no unit conversion) of types that don't set their
+# own above. Eyelet curtains are heavy, with a stiffened top.
+FABRIC = dict(mass=0.3, bending=0.5, tension=40.0, header_stiffness=0.0)
+
+RING_WIRE = 0.4  # radius of the eyelet ring's tube, cm
 
 # The narrowest feature the mesh can carry, in mesh spacings. Pinned header
 # loops are placed exactly, so they need few; smaller ones are widened (see
@@ -83,6 +91,7 @@ class Header:
     notes: list = field(default_factory=list)
     repeat: float = 0.0
     fullness: float = 0.0
+    waves: tuple = None         # x range of the repeating part, without straight ends
 
 
 # ----------------------------------------------------------------- helpers
@@ -155,13 +164,27 @@ def odd_count(span, size, minimum=3):
 
 # ------------------------------------------------------------ the profiles
 
-def wave_profile(span, half_spacing, fullness, exponent):
-    n = odd_count(span, half_spacing)
-    hs = span / n
-    f = lambda a: arclen(alternating_waves([hs] * n, [a] * n, exponent)[0]) / span
-    amp = solve(f, fullness, 0.01, 60.0)
-    pts, _ = alternating_waves([hs] * n, [amp] * n, exponent)
-    return pts, [i * hs for i in range(n + 1)], 2 * hs
+def with_tails(pts, edge, depth, samples=12):
+    """Straight fabric ends past the first and the last attachment point: each
+    runs from there back to the wall side of the waves, `edge` further out."""
+    x0, x1 = pts[0][0], pts[-1][0]
+    line = [(edge * j / samples, -depth * j / samples) for j in range(samples, 0, -1)]
+    return ([(x0 - dx, y) for dx, y in line] + pts +
+            [(x1 + dx, y) for dx, y in reversed(line)])
+
+
+def wave_profile(span, half_spacing, fullness, exponent, edge=0.0):
+    """edge > 0 adds straight ends (with_tails) inside the same span."""
+    edge = min(edge, span / 4.0)
+    n = odd_count(span - 2.0 * edge, half_spacing)
+    hs = (span - 2.0 * edge) / n
+
+    def make(a):
+        pts, _ = alternating_waves([hs] * n, [a] * n, exponent)
+        return with_tails(pts, edge, a) if edge > 0 else pts
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.01, 60.0)
+    return make(amp), [i * hs for i in range(n + 1)], 2 * hs
 
 
 def gathered_profile(span, half_period, fullness, seed, period_spread=0.3, amp_spread=0.35):
@@ -280,13 +303,17 @@ def header(p):
     pin = ("band",)
     helpers = []
     sections = None
+    waves = None
 
     if t in ("WAVE", "EYELET", "TAB_TOP"):
         pts, attach, repeat = wave_profile(span, p["spacing"], p["fullness"],
-                                           p.get("roundness", 1.0) if t != "TAB_TOP" else 1.0)
+                                           p.get("roundness", 1.0) if t != "TAB_TOP" else 1.0,
+                                           p["edge"] if t == "EYELET" else 0.0)
+        waves = (attach[0], attach[-1])
         if t == "EYELET":
             r = p["eyelet_diameter"] / 2.0
-            drop = r + 1.0                      # eyelet centre below the top edge
+            # eyelet centre below the top edge: the fabric above, then the ring
+            drop = p["eyelet_margin"] + 2.0 * RING_WIRE + r
             band = drop + r + 1.0
             pin = ("spots", band, attach, r + 1.0)
             helpers.append(("ROD", -drop, p["pole_diameter"] / 2.0))
@@ -360,6 +387,8 @@ def header(p):
             hs.append(("RINGS", m(h[1]), m(h[2]), [m(x - cx) for x in h[3]]))
         elif h[0] == "TABS":
             hs.append(("TABS", m(h[1]), m(h[2]), m(h[3]), [m(x - cx) for x in h[4]]))
+    if waves:
+        waves = tuple(m(x - cx) for x in waves)
     L = arclen(sections[0][1])
-    return Header(sections=sections, band=m(band), pin=pin, helpers=hs, notes=notes,
+    return Header(waves=waves, sections=sections, band=m(band), pin=pin, helpers=hs, notes=notes,
                   repeat=m(repeat), fullness=L / p["width"])

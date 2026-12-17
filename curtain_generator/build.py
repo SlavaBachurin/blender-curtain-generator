@@ -34,6 +34,8 @@ NODE_GROUP = "Curtain Gather"
 NODE_VERSION = 3
 
 GATHER_START = 2.0  # frame the header starts to gather
+STIFF_DEPTH = 0.10  # interlining of a stiffened header, below the top edge
+STIFF_FADE = 0.05   # and the length over which its stiffness fades out
 STIFF_NOISE = 1.0   # spread of bending / stretch stiffness around nominal
 AIR_GATHER = 1.0    # air damping while gathering; raised to c.damping afterwards
 AIR_RAMP = 20       # frames for that change
@@ -48,8 +50,8 @@ def params(c):
     """CurtainSettings -> plain dict for profiles.header (cm for profile values)."""
     names = ("fullness", "spacing", "roundness", "header_depth", "gather", "allowance",
              "pinch_width", "fan_angle", "pinch_height", "cup_diameter", "face",
-             "fold_depth", "pole_diameter", "eyelet_diameter", "tab_width", "tab_length",
-             "ruffle")
+             "fold_depth", "pole_diameter", "eyelet_diameter", "eyelet_margin", "edge",
+             "tab_width", "tab_length", "ruffle")
     p = {n: getattr(c, n) * 100.0 for n in names if n not in ("fullness", "roundness", "fan_angle")}
     p.update(fullness=c.fullness, roundness=c.roundness, fan_angle=math.degrees(c.fan_angle),
              type=c.type, width=c.width, res=c.resolution, seed=c.seed)
@@ -152,7 +154,10 @@ def build_mesh(c):
     rng = random.Random(c.seed)
     prof0 = res[0]
     rep = hd.repeat if hd.repeat > 1e-4 else 0.1
-    unit = np.floor((prof0[:, 0] - prof0[:, 0].min()) / rep + 1e-6).astype(int)
+    # straight ends belong to the outer pleats, whose units start where the
+    # profile crosses the rail: a change of depth there makes no step
+    x0, x1 = hd.waves or (prof0[:, 0].min(), prof0[:, 0].max())
+    unit = np.floor((np.clip(prof0[:, 0], x0, x1) - x0) / rep + 1e-6).astype(int)
     nunit = int(unit.max()) + 1
     u_amp = np.array([1.0 + c.irregularity * rng.uniform(-1, 1) for _ in range(nunit)])
     amp = u_amp[unit]
@@ -232,6 +237,16 @@ def build_mesh(c):
                      ("Stretch", [(0.3, 1.0, 1.0)]),
                      ("Shrink", [(0.25, 0.8, 1.0)])):
         weights[name] = np.round(0.5 + 0.5 * _noise(nrng, X, Z, sc), 2)
+
+    # The Bend weights span the fabric's own range, and up to the stiffened
+    # header if it is stiffer: full at the top, fading out below STIFF_DEPTH.
+    lo, hi = _bend_range(c)
+    if hi > lo:
+        own = weights["Bend"] * 1.6 * STIFF_NOISE * c.bending / (hi - lo)
+        if c.header_stiffness > c.bending:
+            fade = np.clip((STIFF_DEPTH + STIFF_FADE - np.repeat(depths, ncol)) / STIFF_FADE, 0.0, 1.0)
+            own = np.maximum(own, fade)
+        weights["Bend"] = own
 
     info = dict(n_sheet=len(verts), nx=ncol, nz=nz, fabric_width=L, notes=hd.notes,
                 header=hd, verts=len(verts), groups=groups, weights=weights)
@@ -409,13 +424,14 @@ def build_helpers(ob, c, hd):
             _helper(ob, ob.name + "_Rod", bm)
         elif h[0] == "RINGS":
             _, z, r, xs = h
+            wire = profiles.RING_WIRE / 100.0
             bm = bmesh.new()
             for x in xs:
                 # ring in the fabric plane at the crossing point
                 k = min(range(len(secs0)), key=lambda i: abs(secs0[i][0] - x) + abs(secs0[i][1]))
                 a, b = secs0[max(k - 1, 0)], secs0[min(k + 1, len(secs0) - 1)]
                 ang = math.atan2(-(b[1] - a[1]), b[0] - a[0])
-                _torus(bm, (x, 0.0, z), r + 0.004, 0.004, ang)
+                _torus(bm, (x, 0.0, z), r + wire, wire, ang)
             _helper(ob, ob.name + "_Rings", bm)
         elif h[0] == "TABS":
             _, zc, pr, tw, xs = h
@@ -461,10 +477,16 @@ def _torus(bm, centre, R, r, ang, seg=24, sides=8):
     for i in range(seg):
         for k in range(sides):
             a, b = rings[i], rings[(i + 1) % seg]
-            bm.faces.new((a[k], b[k], b[(k + 1) % sides], a[(k + 1) % sides]))
+            bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
 
 
 # ------------------------------------------------------------ cloth setup
+
+def _bend_range(c):
+    """Bending stiffness at weight 0 and 1 of the Bend group."""
+    lo, hi = c.bending * (1 - 0.8 * STIFF_NOISE), c.bending * (1 + 0.8 * STIFF_NOISE)
+    return lo, max(hi, c.header_stiffness)
+
 
 def _self_distance(c):
     return max(0.0015, min(0.004, 0.2 * c.resolution))
@@ -483,8 +505,7 @@ def setup_cloth(ob, c):
     s.shear_stiffness_max = c.tension * (1 + 0.5 * k)
     s.vertex_group_structural_stiffness = "Stretch"
     s.vertex_group_shear_stiffness = "Stretch"
-    s.bending_stiffness = c.bending * (1 - 0.8 * k)
-    s.bending_stiffness_max = c.bending * (1 + 0.8 * k)
+    s.bending_stiffness, s.bending_stiffness_max = _bend_range(c)
     s.vertex_group_bending = "Bend"
     s.vertex_group_mass = "Pin"
     s.pin_stiffness = 1.0

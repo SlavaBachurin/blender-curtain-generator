@@ -75,12 +75,26 @@ def jitter(rng, n, base, spread):
 # ------------------------------------------------------- wave-like profiles
 
 
+def with_tails(pts, edge, depth, samples=12):
+    """Straight fabric ends past the first and the last attachment point: each
+    runs from there back to the wall side of the waves, `edge` further out."""
+    x0, x1 = pts[0][0], pts[-1][0]
+    line = [(edge * j / samples, -depth * j / samples) for j in range(samples, 0, -1)]
+    return ([(x0 - dx, y) for dx, y in line] + pts +
+            [(x1 + dx, y) for dx, y in reversed(line)])
+
+
 def wave_profile(key, name, half_spacing, n_half, fullness, exponent, rail,
-                 pole_d=0.0, attach_label="carrier", note=""):
+                 pole_d=0.0, attach_label="carrier", edge=0.0, note=""):
     spacings = [half_spacing] * n_half
-    f = lambda a: arclen(alternating_waves(spacings, [a] * n_half, exponent)[0]) / (half_spacing * n_half)
-    amp = solve(f, fullness, 0.01, 40.0)
-    pts, span = alternating_waves(spacings, [amp] * n_half, exponent)
+    span = half_spacing * n_half + 2.0 * edge
+
+    def make(a):
+        pts, _ = alternating_waves(spacings, [a] * n_half, exponent)
+        return with_tails(pts, edge, a) if edge > 0 else pts
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.01, 40.0)
+    pts = make(amp)
     attach = [(i * half_spacing, 0.0) for i in range(n_half + 1)]
     return dict(key=key, name=name, rail=rail, pole_d=pole_d, pts=pts,
                 attach=attach, attach_label=attach_label,
@@ -252,7 +266,7 @@ def build_profiles():
     P.append(wave_profile(
         "09_eyelet", "Eyelet / Grommet", half_spacing=9.0, n_half=5,
         fullness=1.9, exponent=0.75, rail="pole", pole_d=2.8,
-        attach_label="eyelet",
+        attach_label="eyelet", edge=3.0,
         note="Fabric passes through the rings, alternately in front of and behind the pole."))
     P.append(wave_profile(
         "10_tab_top", "Tab top", half_spacing=12.0, n_half=5, fullness=1.35,
@@ -326,7 +340,8 @@ def render(p):
     a("</g>")
     # repeat dimension
     dy = Y(ymax) + 7.0
-    rx0, rx1 = X(min(xs)), X(min(xs) + p["repeat"])
+    start = p["attach"][0][0] if p["key"] == "09_eyelet" else min(xs)
+    rx0, rx1 = X(start), X(start + p["repeat"])
     a(f'<path d="M{fmt(rx0)},{fmt(dy)} H{fmt(rx1)} M{fmt(rx0)},{fmt(dy - 1.5)} v3 '
       f'M{fmt(rx1)},{fmt(dy - 1.5)} v3" stroke="#202124" stroke-width="0.3" fill="none"/>')
     a(f'<text x="{fmt((rx0 + rx1) / 2)}" y="{fmt(dy - 1.2)}" text-anchor="middle" '

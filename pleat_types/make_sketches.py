@@ -150,6 +150,50 @@ def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
                 fullness=arclen(pts) / span, note=note)
 
 
+def rod_pocket(p, ruffle=0.0):
+    """Turn a gathered profile into a sleeve around the pole: a front and a back
+    layer that move to and fro together, and the cross-section they come from."""
+    wave = p["pts"]
+    path, z_rod = sleeve(p["pole_d"] / 2.0, max(abs(y) for _, y in wave), ruffle)
+    half = max(y for y, _ in path)
+    p.update(pts=[(x, y + half) for x, y in wave], back=[(x, y - half) for x, y in wave],
+             section=path, rod_z=z_rod, level="the pole")
+    return p
+
+
+def sleeve(pole_r, swing, ruffle, clear=0.2, gap=0.15):
+    """Cross-section of a rod pocket, across the rod: polyline of (y, z) from
+    the lower seam up the back, over the rod and down the front to the same
+    seam; the top at z = 0. Returns (polyline, height of the rod's centre).
+
+    The gathers move the whole cross-section to and fro by up to `swing`, so
+    where the front bulges out the back lies against the rod, and the other
+    way round. The sleeve is deeper than the rod by that much, and the rod
+    stays inside it everywhere. A ruffle is a second seam above the rod, with
+    both layers standing on it."""
+    R = pole_r + clear
+    A = R + swing
+    b = math.sqrt(R * A)        # flattest ellipse a circle of radius R can roll in
+
+    def side(up):
+        """Half of the front outline, from the widest point to the top/bottom."""
+        if up and ruffle <= 0.0:
+            return [(A * math.cos(t), b * math.sin(t))
+                    for t in (math.pi / 2 * i / 24 for i in range(25))]
+        # around the rod at full swing, then straight to the seam
+        z = R + max(1.0, 0.6 * swing)
+        d = math.hypot(swing, z)
+        t1 = math.atan2(z, -swing) - math.acos(R / d)
+        out = [(swing + R * math.cos(t1 * i / 24), R * math.sin(t1 * i / 24)) for i in range(25)]
+        return out + [(gap, z)] + ([(gap, z + ruffle), (0.0, z + ruffle + gap)] if up else [])
+
+    top, low = side(True), side(False)
+    front = top[::-1] + [(y, -z) for y, z in low[1:]]
+    path = [(-y, z) for y, z in front[:0:-1]] + front
+    z0 = front[0][1]
+    return [(y, z - z0) for y, z in path], -z0
+
+
 # ------------------------------------------------------ pinch-type profiles
 
 
@@ -294,11 +338,11 @@ def build_profiles():
     P.append(tab_profile(
         "10_tab_top", "Tab top", spacing=12.0, tab=4.0, n_half=5, fullness=1.35, pole_d=2.5,
         note="Flat along the pole under each tab, soft waves between the tabs."))
-    P.append(gathered_profile(
+    P.append(rod_pocket(gathered_profile(
         "11_rod_pocket", "Rod pocket", half_period=1.3, span_target=24.0,
         fullness=2.6, seed=11, rail="pole", pole_d=1.6,
         attach_label="", period_spread=0.45, amp_spread=0.5,
-        note="Sleeve bunched on the rod; drawn as a single layer."))
+        note="Sleeve bunched on the rod, which runs between the front and the back layer.")))
     return P
 
 
@@ -315,7 +359,7 @@ def render(p):
     """Return (svg_fragment, width_mm, height_mm). 1 user unit = 1 mm."""
     S = 10.0  # cm -> mm
     xs = [x for x, _ in p["pts"]]
-    ys = [y for _, y in p["pts"]]
+    ys = [y for _, y in p["pts"] + p.get("back", [])]
     r = p["pole_d"] / 2.0
     ymin = min(min(ys), -r)
     ymax = max(max(ys), r)
@@ -323,6 +367,9 @@ def render(p):
     ox = left - min(xs) * S
     oy = top - ymin * S
     W = (max(xs) - min(xs)) * S + left + 40.0
+    if "section" in p:
+        sx = W + (max(ys) - min(ys)) * S / 2.0     # the pole in the side view
+        W = sx + (max(ys) - min(ys)) * S / 2.0 + 10.0
     H = (ymax - ymin) * S + top + 24.0
     X = lambda x: ox + x * S
     Y = lambda y: oy + y * S
@@ -355,6 +402,24 @@ def render(p):
     d = " ".join(f"{fmt(X(x))},{fmt(Y(y))}" for x, y in p["pts"])
     a(f'<polyline id="fabric" points="{d}" fill="none" stroke="{INK}" '
       f'stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/>')
+    if "back" in p:
+        d = " ".join(f"{fmt(X(x))},{fmt(Y(y))}" for x, y in p["back"])
+        a(f'<polyline id="fabric_back" points="{d}" fill="none" stroke="{INK}" '
+          f'stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/>')
+    if "section" in p:
+        # side view: the sleeve where the front bulges, where the back bulges
+        # and half-way; the room is on the right
+        sy, zr = top + 8.0, p["rod_z"]
+        sw = max(abs(y) for y in ys) - max(y for y, _ in p["section"])
+        a(f'<text x="{fmt(sx)}" y="{fmt(top - 4)}" text-anchor="middle" font-family="Segoe UI, Arial, '
+          f'sans-serif" font-size="2.8" fill="{GREY}">Side view (wall left, room right)</text>')
+        a(f'<circle cx="{fmt(sx)}" cy="{fmt(sy - zr * S)}" r="{fmt(r * S)}" fill="#e8eaed" '
+          f'stroke="{RAIL}" stroke-width="0.4"/>')
+        for shift, width in ((-sw, 0.25), (0.0, 0.7), (sw, 0.25)):
+            line = p["section"] + [(p["section"][-1][0], p["section"][-1][1] - 2.0)]
+            d = " ".join(f"{fmt(sx + (y + shift) * S)},{fmt(sy - z * S)}" for y, z in line)
+            a(f'<polyline points="{d}" fill="none" stroke="{INK}" stroke-width="{width}" '
+              f'stroke-linejoin="round" stroke-linecap="round"/>')
     # attachments
     a('<g id="attachments">')
     for x, y in p["attach"]:
@@ -428,6 +493,8 @@ def main():
                                "fullness", "attach", "pts")} for p in profiles]
     for d, p in zip(data, profiles):
         d["below_top"] = p.get("below_top", 0.0)
+        if "section" in p:      # (y, z) across the pole, top edge at z = 0
+            d.update(pts_back=p["back"], section=p["section"], rod_z=p["rod_z"])
     # fanned and closed pinch profiles must correspond vertex by vertex
     by_key = {p["key"]: p for p in profiles}
     for fan, closed in (("04_pinch_double", "04b_pinch_double_closed"),

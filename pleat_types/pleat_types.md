@@ -186,8 +186,11 @@ Top view: svg/11_rod_pocket.svg
 Typical values: rod Ø 1.6 cm, fullness 2.5–3, irregular gathers ~2.6 cm
 Controls in UI: fullness, irregularity (seed), rod diameter, optional ruffle height above the rod
 Pin band: the sleeve around the rod
-Notes: simplified here to a single layer. In reality it's a two-layer sleeve with irregular
-       bunching that varies from photo to photo, so a seeded random profile suits it best.
+Notes: a two-layer sleeve with the rod inside: the fabric goes up behind the rod, over it and down the front,
+       to a seam under the rod. Where the front bulges out, the back lies against the rod, and the other way
+       round, so the rod never cuts through the folds. The drawing shows both layers from above, and the sleeve
+       from the side with the two extreme positions as thin lines. The bunching is irregular and varies from
+       photo to photo, so a seeded random profile suits it best.
 ```
 
 ---

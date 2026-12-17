@@ -3,6 +3,8 @@
 Method: gather a flat sheet (see the project README for why).
   * The curtain is a FLAT sheet (u = distance along the fabric), which is
     also the cloth's rest state: no Dynamic Mesh, shape keys or anchors.
+    The top of a rod pocket is bent into a sleeve around the rod before
+    anything else (Header.wrap), and the sleeve gathers along the rod.
   * Only the header band is pinned. A Geometry Nodes modifier before the
     cloth FOLDS the pinned band from the flat sheet into the header profile,
     and the fabric below gathers and drapes by itself. What grows from 0 to 1
@@ -31,7 +33,7 @@ CLOTH = "Curtain Cloth"
 GATHER = "Curtain Gather"
 OLD_THICK = "Curtain Thickness"     # Solidify that earlier versions added
 NODE_GROUP = "Curtain Gather"
-NODE_VERSION = 3
+NODE_VERSION = 4
 
 GATHER_START = 2.0  # frame the header starts to gather
 STIFF_DEPTH = 0.10  # interlining of a stiffened header, below the top edge
@@ -54,7 +56,8 @@ def params(c):
              "tab_width", "tab_length", "ruffle")
     p = {n: getattr(c, n) * 100.0 for n in names if n not in ("fullness", "roundness", "fan_angle")}
     p.update(fullness=c.fullness, roundness=c.roundness, fan_angle=math.degrees(c.fan_angle),
-             type=c.type, width=c.width, res=c.resolution, seed=c.seed)
+             type=c.type, width=c.width, res=c.resolution, seed=c.seed,
+             irregularity=c.irregularity)
     return p
 
 
@@ -89,6 +92,19 @@ def row_depths(sections, band, height, dz_head, dz):
             d = height
         depths.append(d)
     return depths
+
+
+def _row_places(hd, depths):
+    """y and z of every row of the sheet before it gathers. Straight down,
+    unless the top is bent into a sleeve around the rod; the sleeve is
+    straight along the rail, so the sheet still isn't stretched."""
+    d = np.array(depths)
+    if not hd.wrap:
+        return np.zeros(len(d)), -d
+    w = np.array([(-y, z) for y, z in hd.wrap])     # Blender: -Y toward the room
+    s = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(w, axis=0).T))))
+    return (np.interp(d, s, w[:, 0]),
+            np.where(d <= s[-1], np.interp(d, s, w[:, 1]), w[-1, 1] - (d - s[-1])))
 
 
 def _noise(rng, x, z, scales):
@@ -134,8 +150,12 @@ def build_mesh(c):
     dz_head = head_spacing(c)
     # the fabric shrinks by unevenness / 2 on average: cut it that much longer
     height = c.height * (1.0 + 0.5 * c.unevenness)
+    if hd.wrap:
+        # depth now runs along the fabric: around the sleeve, then down
+        height += hd.band + hd.wrap[-1][1]
     depths = row_depths(secs, hd.band, height, dz_head, c.row_spacing)
     nz = len(depths)
+    ry, rz = _row_places(hd, depths)
 
     heads = [_mean_headings(p, nx) for _, p in secs]
 
@@ -175,7 +195,8 @@ def build_mesh(c):
         prof = section_at(d, res)
         # Blender: X along the rail, -Y toward the room, Z up; top edge at z = 0
         flat[j, :, 0] = s - L / 2.0
-        flat[j, :, 2] = -d
+        flat[j, :, 1] = ry[j]
+        flat[j, :, 2] = rz[j]
         tx, ty = prof[:, 0], -prof[:, 1] * amp
         preview[j, :, 0] = tx - flat[j, :, 0]
         preview[j, :, 1] = ty
@@ -272,7 +293,8 @@ def node_group():
         f    = smoothstep(frame; cg_t0, cg_t0 + cg_dur)
         edge = mix(cg_len0, cg_len1, f) * (cos, sin)(f * cg_head)
         x    = sum of the edges before the vertex - half the row's sum + f * cg_base.x
-        y    = sum of the edges before the vertex + f * cg_base.y"""
+        y    = the row's own y + sum of the edges before the vertex + f * cg_base.y
+    (a row's y is 0, except in a sleeve around a rod)"""
     ng = bpy.data.node_groups.get(NODE_GROUP)
     if ng and ng.get("cg_version") == NODE_VERSION:
         return ng
@@ -354,9 +376,9 @@ def node_group():
     pos = vec("ADD", 600, 50, pos,
               scale(450, -150, attr("cg_base", "FLOAT_VECTOR", 280, -250), f))
 
-    # offset from the flat sheet, in x and y, for pinned vertices only
+    # offset from the flat sheet, in x and y (from the row's own y), for pinned vertices only
     flat = vec("MULTIPLY", 600, -150, node("GeometryNodeInputPosition", 450, -300).outputs[0],
-               (1.0, 1.0, 0.0))
+               (1.0, 0.0, 0.0))
     off = scale(900, 50, vec("SUBTRACT", 750, 50, pos, flat),
                 attr("cg_pin", "FLOAT", 750, -150))
 

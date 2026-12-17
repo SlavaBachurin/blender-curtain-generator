@@ -168,10 +168,12 @@ Notes: large, deep, soft waves. The eyelet count must be even (an odd number of 
 Name: Tab top
 Priority: low (casual residential)
 Top view: svg/10_tab_top.svg
-Typical values: pole Ø 2.5 cm, tab spacing 12 cm, fullness 1.35, depth ~10 cm
+Typical values: pole Ø 2.5 cm, tab spacing 12 cm, fullness 1.35, depth ~9 cm
 Controls in UI: fullness, tab spacing, tab width and length, pole diameter
-Pin band: tab loops only; the fabric between tabs is free and sags into soft scallops
-Notes: the tab loops themselves are separate small geometry around the pole.
+Pin band: the stitched top edge (2 cm); the top 10 cm is stiffened (interlining), so it doesn't sag
+Notes: a tab hangs flat on the pole, so the fabric runs along the pole under each tab and the tab meets it
+       over its whole width; the waves are between the tabs. The outer tabs end flush with the side edges.
+       The tab loops themselves are separate small geometry around the pole.
 ```
 
 ## 11 · Rod pocket

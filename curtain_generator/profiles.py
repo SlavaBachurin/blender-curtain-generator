@@ -64,13 +64,14 @@ DEFAULTS = {
                    roundness=0.75, res=2.0, row=4.0, frames=200, gather_frames=50,
                    mass=1.0, bending=2.0, tension=80.0, header_stiffness=100.0),
     "TAB_TOP": dict(fullness=1.35, spacing=12.0, pole_diameter=2.5, tab_width=4.0,
-                    tab_length=6.0, res=2.0, row=4.0, frames=200, gather_frames=50),
+                    tab_length=6.0, res=2.0, row=4.0, frames=200, gather_frames=50,
+                    mass=1.0, bending=2.0, tension=80.0, header_stiffness=100.0),
     "ROD_POCKET": dict(fullness=2.6, gather=1.3, pole_diameter=1.6, ruffle=0.0,
                        res=0.8, row=3.5, frames=250, gather_frames=60),
 }
 
 # The fabric (cloth settings, no unit conversion) of types that don't set their
-# own above. Eyelet curtains are heavy, with a stiffened top.
+# own above. Eyelet and tab top curtains are heavy, with a stiffened top.
 FABRIC = dict(mass=0.3, bending=0.5, tension=40.0, header_stiffness=0.0)
 
 RING_WIRE = 0.4  # radius of the eyelet ring's tube, cm
@@ -185,6 +186,28 @@ def wave_profile(span, half_spacing, fullness, exponent, edge=0.0):
 
     amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.01, 60.0)
     return make(amp), [i * hs for i in range(n + 1)], 2 * hs
+
+
+def tab_profile(span, spacing, tab, fullness, samples=24):
+    """The fabric runs flat along the rail under each tab, so a tab meets it
+    over its whole width, and swings to the room side and the wall side in
+    turn between them. The outer tabs end flush with the side edges.
+    Returns (pts, tab centres, repeat, tab width)."""
+    n = odd_count(span - tab, spacing)
+    tab = min(tab, 0.6 * span / (n + 1))        # leave room for the waves
+    hs = (span - tab) / n
+    gap = hs - tab
+
+    def make(a):
+        pts = [(0.0, 0.0)]
+        for i in range(n):
+            x, side = i * hs + tab, (a if i % 2 == 0 else -a)
+            pts += [(x + gap * j / samples, side * math.sin(math.pi * j / samples) ** 2)
+                    for j in range(samples + 1)]
+        return pts + [(span, 0.0)]
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.0, 60.0)
+    return make(amp), [tab / 2.0 + i * hs for i in range(n + 1)], 2 * hs, tab
 
 
 def gathered_profile(span, half_period, fullness, seed, period_spread=0.3, amp_spread=0.35):
@@ -305,9 +328,9 @@ def header(p):
     sections = None
     waves = None
 
-    if t in ("WAVE", "EYELET", "TAB_TOP"):
+    if t in ("WAVE", "EYELET"):
         pts, attach, repeat = wave_profile(span, p["spacing"], p["fullness"],
-                                           p.get("roundness", 1.0) if t != "TAB_TOP" else 1.0,
+                                           p.get("roundness", 1.0),
                                            p["edge"] if t == "EYELET" else 0.0)
         waves = (attach[0], attach[-1])
         if t == "EYELET":
@@ -318,13 +341,21 @@ def header(p):
             pin = ("spots", band, attach, r + 1.0)
             helpers.append(("ROD", -drop, p["pole_diameter"] / 2.0))
             helpers.append(("RINGS", -drop, r, [x for x in attach]))
-        elif t == "TAB_TOP":
-            tw = p["tab_width"]
-            band = 1.0
-            pin = ("spots", band, attach, tw / 2.0)
-            pole_r = p["pole_diameter"] / 2.0
-            helpers.append(("ROD", p["tab_length"], pole_r))
-            helpers.append(("TABS", p["tab_length"], pole_r, tw, attach))
+        sections = [(0.0, pts)]
+
+    elif t == "TAB_TOP":
+        pts, attach, repeat, tw = tab_profile(span, p["spacing"], p["tab_width"], p["fullness"])
+        if tw < p["tab_width"] - 1e-6:
+            notes.append(f"Tab width {p['tab_width']:.1f} cm is reduced to {tw:.1f} cm "
+                         f"to leave room between the tabs")
+        waves = (attach[0], attach[-1])
+        # Held along the whole top edge, not only at the tabs: next to a tab
+        # the fabric runs along the rail, so free fabric between two tabs
+        # could swing to either side.
+        band = 2.0
+        pole_r = p["pole_diameter"] / 2.0
+        helpers.append(("ROD", p["tab_length"], pole_r))
+        helpers.append(("TABS", p["tab_length"], pole_r, tw, attach))
         sections = [(0.0, pts)]
 
     elif t in ("PENCIL", "ROD_POCKET"):

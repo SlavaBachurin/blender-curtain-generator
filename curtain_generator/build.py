@@ -437,12 +437,15 @@ def build_helpers(ob, c, hd):
             _, zc, pr, tw, xs = h
             bm = bmesh.new()
             ro = pr + 0.003
+            # from the seam on the fabric's top edge, straight to the pole,
+            # around it and back to the same seam
+            n, low = 16, math.asin(min(1.0, ro / zc))
+            path = [(0.0, 0.0)]
+            for i in range(n + 1):
+                a = -low + (math.pi + 2.0 * low) * i / n
+                path.append((-ro * math.cos(a), zc + ro * math.sin(a)))
+            path.append((0.0, 0.0))
             for x in xs:
-                n = 16
-                path = ([(0.0, 0.0)] +
-                        [(-ro * math.cos(math.pi * i / n), zc + ro * math.sin(math.pi * i / n))
-                         for i in range(n + 1)])
-                path.append((0.0, 0.0))
                 prev = None
                 for y, z in path:
                     v0 = bm.verts.new((x - tw / 2, y, z))

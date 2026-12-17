@@ -102,6 +102,29 @@ def wave_profile(key, name, half_spacing, n_half, fullness, exponent, rail,
                 fullness=arclen(pts) / span, note=note)
 
 
+def tab_profile(key, name, spacing, tab, n_half, fullness, pole_d, samples=24, note=""):
+    """The fabric runs flat along the pole under each tab and swings to the
+    room side and the wall side in turn between the tabs. The outer tabs end
+    flush with the side edges."""
+    span = spacing * n_half + tab
+    gap = spacing - tab
+
+    def make(a):
+        pts = [(0.0, 0.0)]
+        for i in range(n_half):
+            x, side = i * spacing + tab, (a if i % 2 == 0 else -a)
+            pts += [(x + gap * j / samples, side * math.sin(math.pi * j / samples) ** 2)
+                    for j in range(samples + 1)]
+        return pts + [(span, 0.0)]
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.0, 40.0)
+    pts = make(amp)
+    return dict(key=key, name=name, rail="pole", pole_d=pole_d, pts=pts, tab=tab,
+                attach=[(tab / 2.0 + i * spacing, 0.0) for i in range(n_half + 1)],
+                attach_label="tab", repeat=2 * spacing, span=span,
+                fullness=arclen(pts) / span, note=note)
+
+
 def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
                      pole_d=0.0, hook_every=None, attach_label="hook",
                      period_spread=0.3, amp_spread=0.35, note=""):
@@ -268,10 +291,9 @@ def build_profiles():
         fullness=1.9, exponent=0.75, rail="pole", pole_d=2.8,
         attach_label="eyelet", edge=3.0,
         note="Fabric passes through the rings, alternately in front of and behind the pole."))
-    P.append(wave_profile(
-        "10_tab_top", "Tab top", half_spacing=12.0, n_half=5, fullness=1.35,
-        exponent=1.0, rail="pole", pole_d=2.5, attach_label="tab",
-        note="Low fullness, soft shallow waves between fabric tabs."))
+    P.append(tab_profile(
+        "10_tab_top", "Tab top", spacing=12.0, tab=4.0, n_half=5, fullness=1.35, pole_d=2.5,
+        note="Flat along the pole under each tab, soft waves between the tabs."))
     P.append(gathered_profile(
         "11_rod_pocket", "Rod pocket", half_period=1.3, span_target=24.0,
         fullness=2.6, seed=11, rail="pole", pole_d=1.6,
@@ -336,11 +358,14 @@ def render(p):
     # attachments
     a('<g id="attachments">')
     for x, y in p["attach"]:
+        if "tab" in p:
+            a(f'<line x1="{fmt(X(x - p["tab"] / 2))}" y1="{fmt(Y(y))}" x2="{fmt(X(x + p["tab"] / 2))}" '
+              f'y2="{fmt(Y(y))}" stroke="{ACCENT}" stroke-width="1.2"/>')
         a(f'<circle cx="{fmt(X(x))}" cy="{fmt(Y(y))}" r="0.9" fill="{ACCENT}"/>')
     a("</g>")
     # repeat dimension
     dy = Y(ymax) + 7.0
-    start = p["attach"][0][0] if p["key"] == "09_eyelet" else min(xs)
+    start = p["attach"][0][0] if p["key"] in ("09_eyelet", "10_tab_top") else min(xs)
     rx0, rx1 = X(start), X(start + p["repeat"])
     a(f'<path d="M{fmt(rx0)},{fmt(dy)} H{fmt(rx1)} M{fmt(rx0)},{fmt(dy - 1.5)} v3 '
       f'M{fmt(rx1)},{fmt(dy - 1.5)} v3" stroke="#202124" stroke-width="0.3" fill="none"/>')

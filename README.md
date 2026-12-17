@@ -10,7 +10,7 @@ Pleated curtains for ArchViz. The add-on starts from a flat sheet of fabric and 
 "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --factory-startup --command extension build --source-dir curtain_generator --output-dir dist
 ```
 
-2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-2.1.0.zip`.
+2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-2.1.1.zip`.
 
 ## Use
 
@@ -36,20 +36,20 @@ Each curtain object is one panel. For a pair, add two curtains. Any objects in t
 | Goblet | buckram (10 cm), including the cup | space, cup diameter, pinch width |
 | Box / Inverted box | stitched depth (12 cm) | face width, fold depth |
 | Eyelet | a patch around each eyelet | fullness, eyelet spacing, edge offset, pole and eyelet diameter, fabric above the eyelets |
-| Tab top | the top edge at each tab | fullness, tab spacing, pole diameter, tab width and drop |
+| Tab top | the top edge (2 cm) | fullness, tab spacing, pole diameter, tab width and drop |
 | Rod pocket | the sleeve around the rod (+ ruffle) | fullness, gather size, pole diameter, ruffle |
 
 Double and triple pinch headers are lofted through three cross-sections: the fanned top edge, the closed pinch at the stitching, and the fanned profile again at the header's lower edge. The cross-sections are drawn in [pleat_types/pleat_types.md](pleat_types/pleat_types.md).
 
-The number of pleats/waves is fitted to the rail width, and the spacing is adjusted slightly so they fit exactly. Wave, eyelet, tab-top, pencil and rod-pocket headers always have an odd number of half-waves (so an even number of carriers, eyelets or tabs): the first and last fold both bulge toward the room, and both side edges turn back toward the wall the same way. On eyelet curtains the fabric runs on past the outer eyelets: a straight end goes back to the wall side and stops 3 cm further along the pole (**Edge offset**). The rail width includes these ends. **Fabric above eyelets** (default 2.5 cm) is the distance from the eyelet ring to the top edge; the curtain height is measured from the top edge, so a larger value lowers the pole, not the hem.
+The number of pleats/waves is fitted to the rail width, and the spacing is adjusted slightly so they fit exactly. Wave, eyelet, tab-top, pencil and rod-pocket headers always have an odd number of half-waves (so an even number of carriers, eyelets or tabs): the first and last fold both bulge toward the room, and both side edges turn back toward the wall the same way. On eyelet curtains the fabric runs on past the outer eyelets: a straight end goes back to the wall side and stops 3 cm further along the pole (**Edge offset**). The rail width includes these ends. **Fabric above eyelets** (default 2.5 cm) is the distance from the eyelet ring to the top edge; the curtain height is measured from the top edge, so a larger value lowers the pole, not the hem. On tab top curtains the fabric runs flat along the pole under each tab and waves between the tabs; the outer tabs end flush with the side edges.
 
 ## Settings worth knowing
 
 - **Variation:** two curtains with the same settings and seed come out the same; a different **Seed** gives a different variant. **Fabric unevenness** is the largest local shrink of the fabric (default 0.015 = 1.5%); uneven fabric is what makes curtains hang differently, and above ~0.03 it looks crumpled. **Pleat irregularity** varies the depth of each pleat. Seeded noise in bending and stretch stiffness is always on.
 - **Resolution / Row spacing:** vertex spacing along the fabric and from the header to the hem. Each type sets its own: 2 cm × 3.5–4 cm for wave, eyelet and tab top; 0.7–1 cm × 3.5 cm for pinches, goblets, boxes and gathers. The header band always uses the resolution (at most 1.5 cm) for its rows. Halving the resolution roughly doubles the vertex count and more than doubles the settle time.
 - **Frames, Gather frames, Damping:** simulation length; how long one pleat takes to gather from the flat sheet; and the air damping after the gather, which stops the curtain swinging (it starts out much wider than the rail). Pinch pleats need ~300 frames.
-- **Fabric weight, Bending stiffness, Stretch stiffness:** the usual cloth settings. Stretch stiffness is set high (40) on purpose, so the hem barely drops under the fabric's weight. The fabric is cut longer by half the unevenness, so after it shrinks the hem lands at the set height. These settings belong to the pleat type and are reset when you change it: eyelet curtains default to a heavier fabric.
-- **Header stiffness:** bending stiffness of the top 10 cm, like a sewn-in stiffening band. It keeps the top edge from sagging between the eyelets while the fabric below stays soft. Only eyelet curtains use it by default (100); 0 means the same as the fabric.
+- **Fabric weight, Bending stiffness, Stretch stiffness:** the usual cloth settings. Stretch stiffness is set high (40) on purpose, so the hem barely drops under the fabric's weight. The fabric is cut longer by half the unevenness, so after it shrinks the hem lands at the set height. These settings belong to the pleat type and are reset when you change it: eyelet and tab top curtains default to a heavier fabric.
+- **Header stiffness:** bending stiffness of the top 10 cm, like a sewn-in stiffening band. It keeps the top edge from sagging between the fixings while the fabric below stays soft. Only eyelet and tab top curtains use it by default (100); 0 means the same as the fabric.
 
 ## Adding thickness
 

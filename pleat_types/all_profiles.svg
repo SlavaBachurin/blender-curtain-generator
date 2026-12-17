@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1306mm" height="806.6mm" viewBox="0 0 1306 806.6">
-<rect width="1306" height="806.6" fill="#f1f3f4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1386mm" height="806.6mm" viewBox="0 0 1386 806.6">
+<rect width="1386" height="806.6" fill="#f1f3f4"/>
 <g transform="translate(0,0)">
 <rect x="0" y="0" width="470" height="147.21" fill="#ffffff"/>
 <text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" font-weight="600" fill="#202124">Wave / Ripplefold</text>
@@ -28,7 +28,7 @@
 <text x="26" y="143.21" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">carrier</text>
 <text x="48" y="143.21" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: track</text>
 </g>
-<g transform="translate(656,0)">
+<g transform="translate(696,0)">
 <rect x="0" y="0" width="266.08" height="71.82" fill="#ffffff"/>
 <text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" font-weight="600" fill="#202124">Pencil pleat</text>
 <text x="6" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="2.8" fill="#5f6368">Top view at the header (top edge) · 1:1 (mm) · fullness ≈ 2.50 · repeat 8 cm</text>
@@ -73,7 +73,7 @@
 <text x="26" y="103.45" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">hook</text>
 <text x="48" y="103.45" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: track</text>
 </g>
-<g transform="translate(656,77.82)">
+<g transform="translate(696,77.82)">
 <rect x="0" y="0" width="274" height="86.29" fill="#ffffff"/>
 <text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" font-weight="600" fill="#202124">Double pinch pleat</text>
 <text x="6" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="2.8" fill="#5f6368">Top view at the header (top edge) · 1:1 (mm) · fullness ≈ 2.15 · repeat 11.2 cm</text>
@@ -117,7 +117,7 @@
 <text x="26" y="85.55" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">hook</text>
 <text x="48" y="85.55" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: track</text>
 </g>
-<g transform="translate(656,170.11)">
+<g transform="translate(696,170.11)">
 <rect x="0" y="0" width="280" height="84.5" fill="#ffffff"/>
 <text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" font-weight="600" fill="#202124">Triple pinch (French) pleat</text>
 <text x="6" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="2.8" fill="#5f6368">Top view at the header (top edge) · 1:1 (mm) · fullness ≈ 2.44 · repeat 11.5 cm</text>
@@ -161,7 +161,7 @@
 <text x="26" y="82.18" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">hook</text>
 <text x="48" y="82.18" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: track</text>
 </g>
-<g transform="translate(656,260.61)">
+<g transform="translate(696,260.61)">
 <rect x="0" y="0" width="314" height="109.72" fill="#ffffff"/>
 <text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" font-weight="600" fill="#202124">Goblet pleat</text>
 <text x="6" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="2.8" fill="#5f6368">Top view at the header (top edge) · 1:1 (mm) · fullness ≈ 2.12 · repeat 13.2 cm</text>
@@ -205,7 +205,7 @@
 <text x="26" y="53" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">hook</text>
 <text x="48" y="53" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: track</text>
 </g>
-<g transform="translate(656,376.34)">
+<g transform="translate(696,376.34)">
 <rect x="0" y="0" width="345" height="57" fill="#ffffff"/>
 <text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" font-weight="600" fill="#202124">Inverted box pleat</text>
 <text x="6" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="2.8" fill="#5f6368">Top view at the header (top edge) · 1:1 (mm) · fullness ≈ 2.60 · repeat 10 cm</text>
@@ -253,31 +253,37 @@
 <text x="26" y="174.71" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">eyelet</text>
 <text x="48" y="174.71" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: pole Ø2.8 cm</text>
 </g>
-<g transform="translate(656,439.34)">
-<rect x="0" y="0" width="650" height="151.2" fill="#ffffff"/>
+<g transform="translate(696,439.34)">
+<rect x="0" y="0" width="690" height="140.32" fill="#ffffff"/>
 <text x="6" y="8" font-family="Segoe UI, Arial, sans-serif" font-size="5" font-weight="600" fill="#202124">Tab top</text>
 <text x="6" y="13" font-family="Segoe UI, Arial, sans-serif" font-size="2.8" fill="#5f6368">Top view at the header (top edge) · 1:1 (mm) · fullness ≈ 1.35 · repeat 24 cm</text>
-<line x1="6" y1="20" x2="614" y2="20" stroke="#5f6368" stroke-width="0.5"/>
-<path d="M6,20 l2,-2 M9,20 l2,-2 M12,20 l2,-2 M15,20 l2,-2 M18,20 l2,-2 M21,20 l2,-2 M24,20 l2,-2 M27,20 l2,-2 M30,20 l2,-2 M33,20 l2,-2 M36,20 l2,-2 M39,20 l2,-2 M42,20 l2,-2 M45,20 l2,-2 M48,20 l2,-2 M51,20 l2,-2 M54,20 l2,-2 M57,20 l2,-2 M60,20 l2,-2 M63,20 l2,-2 M66,20 l2,-2 M69,20 l2,-2 M72,20 l2,-2 M75,20 l2,-2 M78,20 l2,-2 M81,20 l2,-2 M84,20 l2,-2 M87,20 l2,-2 M90,20 l2,-2 M93,20 l2,-2 M96,20 l2,-2 M99,20 l2,-2 M102,20 l2,-2 M105,20 l2,-2 M108,20 l2,-2 M111,20 l2,-2 M114,20 l2,-2 M117,20 l2,-2 M120,20 l2,-2 M123,20 l2,-2 M126,20 l2,-2 M129,20 l2,-2 M132,20 l2,-2 M135,20 l2,-2 M138,20 l2,-2 M141,20 l2,-2 M144,20 l2,-2 M147,20 l2,-2 M150,20 l2,-2 M153,20 l2,-2 M156,20 l2,-2 M159,20 l2,-2 M162,20 l2,-2 M165,20 l2,-2 M168,20 l2,-2 M171,20 l2,-2 M174,20 l2,-2 M177,20 l2,-2 M180,20 l2,-2 M183,20 l2,-2 M186,20 l2,-2 M189,20 l2,-2 M192,20 l2,-2 M195,20 l2,-2 M198,20 l2,-2 M201,20 l2,-2 M204,20 l2,-2 M207,20 l2,-2 M210,20 l2,-2 M213,20 l2,-2 M216,20 l2,-2 M219,20 l2,-2 M222,20 l2,-2 M225,20 l2,-2 M228,20 l2,-2 M231,20 l2,-2 M234,20 l2,-2 M237,20 l2,-2 M240,20 l2,-2 M243,20 l2,-2 M246,20 l2,-2 M249,20 l2,-2 M252,20 l2,-2 M255,20 l2,-2 M258,20 l2,-2 M261,20 l2,-2 M264,20 l2,-2 M267,20 l2,-2 M270,20 l2,-2 M273,20 l2,-2 M276,20 l2,-2 M279,20 l2,-2 M282,20 l2,-2 M285,20 l2,-2 M288,20 l2,-2 M291,20 l2,-2 M294,20 l2,-2 M297,20 l2,-2 M300,20 l2,-2 M303,20 l2,-2 M306,20 l2,-2 M309,20 l2,-2 M312,20 l2,-2 M315,20 l2,-2 M318,20 l2,-2 M321,20 l2,-2 M324,20 l2,-2 M327,20 l2,-2 M330,20 l2,-2 M333,20 l2,-2 M336,20 l2,-2 M339,20 l2,-2 M342,20 l2,-2 M345,20 l2,-2 M348,20 l2,-2 M351,20 l2,-2 M354,20 l2,-2 M357,20 l2,-2 M360,20 l2,-2 M363,20 l2,-2 M366,20 l2,-2 M369,20 l2,-2 M372,20 l2,-2 M375,20 l2,-2 M378,20 l2,-2 M381,20 l2,-2 M384,20 l2,-2 M387,20 l2,-2 M390,20 l2,-2 M393,20 l2,-2 M396,20 l2,-2 M399,20 l2,-2 M402,20 l2,-2 M405,20 l2,-2 M408,20 l2,-2 M411,20 l2,-2 M414,20 l2,-2 M417,20 l2,-2 M420,20 l2,-2 M423,20 l2,-2 M426,20 l2,-2 M429,20 l2,-2 M432,20 l2,-2 M435,20 l2,-2 M438,20 l2,-2 M441,20 l2,-2 M444,20 l2,-2 M447,20 l2,-2 M450,20 l2,-2 M453,20 l2,-2 M456,20 l2,-2 M459,20 l2,-2 M462,20 l2,-2 M465,20 l2,-2 M468,20 l2,-2 M471,20 l2,-2 M474,20 l2,-2 M477,20 l2,-2 M480,20 l2,-2 M483,20 l2,-2 M486,20 l2,-2 M489,20 l2,-2 M492,20 l2,-2 M495,20 l2,-2 M498,20 l2,-2 M501,20 l2,-2 M504,20 l2,-2 M507,20 l2,-2 M510,20 l2,-2 M513,20 l2,-2 M516,20 l2,-2 M519,20 l2,-2 M522,20 l2,-2 M525,20 l2,-2 M528,20 l2,-2 M531,20 l2,-2 M534,20 l2,-2 M537,20 l2,-2 M540,20 l2,-2 M543,20 l2,-2 M546,20 l2,-2 M549,20 l2,-2 M552,20 l2,-2 M555,20 l2,-2 M558,20 l2,-2 M561,20 l2,-2 M564,20 l2,-2 M567,20 l2,-2 M570,20 l2,-2 M573,20 l2,-2 M576,20 l2,-2 M579,20 l2,-2 M582,20 l2,-2 M585,20 l2,-2 M588,20 l2,-2 M591,20 l2,-2 M594,20 l2,-2 M597,20 l2,-2 M600,20 l2,-2 M603,20 l2,-2 M606,20 l2,-2 M609,20 l2,-2 M612,20 l2,-2 " stroke="#5f6368" stroke-width="0.3"/>
-<text x="614" y="17" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">WALL / WINDOW</text>
-<rect id="rail" x="6" y="64.1" width="608" height="25" fill="#e8eaed" stroke="#9aa0a6" stroke-width="0.4"/>
-<polyline id="fabric" points="10,76.6 15,83.2 20,89.7 25,95.96 30,101.9 35,107.4 40,112.38 45,116.74 50,120.42 55,123.35 60,125.48 65,126.77 70,127.2 75,126.77 80,125.48 85,123.35 90,120.42 95,116.74 100,112.38 105,107.4 110,101.9 115,95.96 120,89.7 125,83.2 130,76.6 135,70 140,63.5 145,57.24 150,51.3 155,45.8 160,40.82 165,36.46 170,32.78 175,29.85 180,27.72 185,26.43 190,26 195,26.43 200,27.72 205,29.85 210,32.78 215,36.46 220,40.82 225,45.8 230,51.3 235,57.24 240,63.5 245,70 250,76.6 255,83.2 260,89.7 265,95.96 270,101.9 275,107.4 280,112.38 285,116.74 290,120.42 295,123.35 300,125.48 305,126.77 310,127.2 315,126.77 320,125.48 325,123.35 330,120.42 335,116.74 340,112.38 345,107.4 350,101.9 355,95.96 360,89.7 365,83.2 370,76.6 375,70 380,63.5 385,57.24 390,51.3 395,45.8 400,40.82 405,36.46 410,32.78 415,29.85 420,27.72 425,26.43 430,26 435,26.43 440,27.72 445,29.85 450,32.78 455,36.46 460,40.82 465,45.8 470,51.3 475,57.24 480,63.5 485,70 490,76.6 495,83.2 500,89.7 505,95.96 510,101.9 515,107.4 520,112.38 525,116.74 530,120.42 535,123.35 540,125.48 545,126.77 550,127.2 555,126.77 560,125.48 565,123.35 570,120.42 575,116.74 580,112.38 585,107.4 590,101.9 595,95.96 600,89.7 605,83.2 610,76.6" fill="none" stroke="#1f3b73" stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="6" y1="20" x2="654" y2="20" stroke="#5f6368" stroke-width="0.5"/>
+<path d="M6,20 l2,-2 M9,20 l2,-2 M12,20 l2,-2 M15,20 l2,-2 M18,20 l2,-2 M21,20 l2,-2 M24,20 l2,-2 M27,20 l2,-2 M30,20 l2,-2 M33,20 l2,-2 M36,20 l2,-2 M39,20 l2,-2 M42,20 l2,-2 M45,20 l2,-2 M48,20 l2,-2 M51,20 l2,-2 M54,20 l2,-2 M57,20 l2,-2 M60,20 l2,-2 M63,20 l2,-2 M66,20 l2,-2 M69,20 l2,-2 M72,20 l2,-2 M75,20 l2,-2 M78,20 l2,-2 M81,20 l2,-2 M84,20 l2,-2 M87,20 l2,-2 M90,20 l2,-2 M93,20 l2,-2 M96,20 l2,-2 M99,20 l2,-2 M102,20 l2,-2 M105,20 l2,-2 M108,20 l2,-2 M111,20 l2,-2 M114,20 l2,-2 M117,20 l2,-2 M120,20 l2,-2 M123,20 l2,-2 M126,20 l2,-2 M129,20 l2,-2 M132,20 l2,-2 M135,20 l2,-2 M138,20 l2,-2 M141,20 l2,-2 M144,20 l2,-2 M147,20 l2,-2 M150,20 l2,-2 M153,20 l2,-2 M156,20 l2,-2 M159,20 l2,-2 M162,20 l2,-2 M165,20 l2,-2 M168,20 l2,-2 M171,20 l2,-2 M174,20 l2,-2 M177,20 l2,-2 M180,20 l2,-2 M183,20 l2,-2 M186,20 l2,-2 M189,20 l2,-2 M192,20 l2,-2 M195,20 l2,-2 M198,20 l2,-2 M201,20 l2,-2 M204,20 l2,-2 M207,20 l2,-2 M210,20 l2,-2 M213,20 l2,-2 M216,20 l2,-2 M219,20 l2,-2 M222,20 l2,-2 M225,20 l2,-2 M228,20 l2,-2 M231,20 l2,-2 M234,20 l2,-2 M237,20 l2,-2 M240,20 l2,-2 M243,20 l2,-2 M246,20 l2,-2 M249,20 l2,-2 M252,20 l2,-2 M255,20 l2,-2 M258,20 l2,-2 M261,20 l2,-2 M264,20 l2,-2 M267,20 l2,-2 M270,20 l2,-2 M273,20 l2,-2 M276,20 l2,-2 M279,20 l2,-2 M282,20 l2,-2 M285,20 l2,-2 M288,20 l2,-2 M291,20 l2,-2 M294,20 l2,-2 M297,20 l2,-2 M300,20 l2,-2 M303,20 l2,-2 M306,20 l2,-2 M309,20 l2,-2 M312,20 l2,-2 M315,20 l2,-2 M318,20 l2,-2 M321,20 l2,-2 M324,20 l2,-2 M327,20 l2,-2 M330,20 l2,-2 M333,20 l2,-2 M336,20 l2,-2 M339,20 l2,-2 M342,20 l2,-2 M345,20 l2,-2 M348,20 l2,-2 M351,20 l2,-2 M354,20 l2,-2 M357,20 l2,-2 M360,20 l2,-2 M363,20 l2,-2 M366,20 l2,-2 M369,20 l2,-2 M372,20 l2,-2 M375,20 l2,-2 M378,20 l2,-2 M381,20 l2,-2 M384,20 l2,-2 M387,20 l2,-2 M390,20 l2,-2 M393,20 l2,-2 M396,20 l2,-2 M399,20 l2,-2 M402,20 l2,-2 M405,20 l2,-2 M408,20 l2,-2 M411,20 l2,-2 M414,20 l2,-2 M417,20 l2,-2 M420,20 l2,-2 M423,20 l2,-2 M426,20 l2,-2 M429,20 l2,-2 M432,20 l2,-2 M435,20 l2,-2 M438,20 l2,-2 M441,20 l2,-2 M444,20 l2,-2 M447,20 l2,-2 M450,20 l2,-2 M453,20 l2,-2 M456,20 l2,-2 M459,20 l2,-2 M462,20 l2,-2 M465,20 l2,-2 M468,20 l2,-2 M471,20 l2,-2 M474,20 l2,-2 M477,20 l2,-2 M480,20 l2,-2 M483,20 l2,-2 M486,20 l2,-2 M489,20 l2,-2 M492,20 l2,-2 M495,20 l2,-2 M498,20 l2,-2 M501,20 l2,-2 M504,20 l2,-2 M507,20 l2,-2 M510,20 l2,-2 M513,20 l2,-2 M516,20 l2,-2 M519,20 l2,-2 M522,20 l2,-2 M525,20 l2,-2 M528,20 l2,-2 M531,20 l2,-2 M534,20 l2,-2 M537,20 l2,-2 M540,20 l2,-2 M543,20 l2,-2 M546,20 l2,-2 M549,20 l2,-2 M552,20 l2,-2 M555,20 l2,-2 M558,20 l2,-2 M561,20 l2,-2 M564,20 l2,-2 M567,20 l2,-2 M570,20 l2,-2 M573,20 l2,-2 M576,20 l2,-2 M579,20 l2,-2 M582,20 l2,-2 M585,20 l2,-2 M588,20 l2,-2 M591,20 l2,-2 M594,20 l2,-2 M597,20 l2,-2 M600,20 l2,-2 M603,20 l2,-2 M606,20 l2,-2 M609,20 l2,-2 M612,20 l2,-2 M615,20 l2,-2 M618,20 l2,-2 M621,20 l2,-2 M624,20 l2,-2 M627,20 l2,-2 M630,20 l2,-2 M633,20 l2,-2 M636,20 l2,-2 M639,20 l2,-2 M642,20 l2,-2 M645,20 l2,-2 M648,20 l2,-2 M651,20 l2,-2 M654,20 l2,-2 " stroke="#5f6368" stroke-width="0.3"/>
+<text x="654" y="17" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">WALL / WINDOW</text>
+<rect id="rail" x="6" y="58.66" width="648" height="25" fill="#e8eaed" stroke="#9aa0a6" stroke-width="0.4"/>
+<polyline id="fabric" points="10,71.16 50,71.16 53.33,71.93 56.67,74.19 60,77.78 63.33,82.45 66.67,87.9 70,93.74 73.33,99.59 76.67,105.03 80,109.71 83.33,113.3 86.67,115.55 90,116.32 93.33,115.55 96.67,113.3 100,109.71 103.33,105.03 106.67,99.59 110,93.74 113.33,87.9 116.67,82.45 120,77.78 123.33,74.19 126.67,71.93 130,71.16 170,71.16 173.33,70.39 176.67,68.14 180,64.55 183.33,59.87 186.67,54.43 190,48.58 193.33,42.74 196.67,37.29 200,32.61 203.33,29.03 206.67,26.77 210,26 213.33,26.77 216.67,29.03 220,32.61 223.33,37.29 226.67,42.74 230,48.58 233.33,54.43 236.67,59.87 240,64.55 243.33,68.14 246.67,70.39 250,71.16 290,71.16 293.33,71.93 296.67,74.19 300,77.78 303.33,82.45 306.67,87.9 310,93.74 313.33,99.59 316.67,105.03 320,109.71 323.33,113.3 326.67,115.55 330,116.32 333.33,115.55 336.67,113.3 340,109.71 343.33,105.03 346.67,99.59 350,93.74 353.33,87.9 356.67,82.45 360,77.78 363.33,74.19 366.67,71.93 370,71.16 410,71.16 413.33,70.39 416.67,68.14 420,64.55 423.33,59.87 426.67,54.43 430,48.58 433.33,42.74 436.67,37.29 440,32.61 443.33,29.03 446.67,26.77 450,26 453.33,26.77 456.67,29.03 460,32.61 463.33,37.29 466.67,42.74 470,48.58 473.33,54.43 476.67,59.87 480,64.55 483.33,68.14 486.67,70.39 490,71.16 530,71.16 533.33,71.93 536.67,74.19 540,77.78 543.33,82.45 546.67,87.9 550,93.74 553.33,99.59 556.67,105.03 560,109.71 563.33,113.3 566.67,115.55 570,116.32 573.33,115.55 576.67,113.3 580,109.71 583.33,105.03 586.67,99.59 590,93.74 593.33,87.9 596.67,82.45 600,77.78 603.33,74.19 606.67,71.93 610,71.16 650,71.16" fill="none" stroke="#1f3b73" stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/>
 <g id="attachments">
-<circle cx="10" cy="76.6" r="0.9" fill="#d9480f"/>
-<circle cx="130" cy="76.6" r="0.9" fill="#d9480f"/>
-<circle cx="250" cy="76.6" r="0.9" fill="#d9480f"/>
-<circle cx="370" cy="76.6" r="0.9" fill="#d9480f"/>
-<circle cx="490" cy="76.6" r="0.9" fill="#d9480f"/>
-<circle cx="610" cy="76.6" r="0.9" fill="#d9480f"/>
+<line x1="10" y1="71.16" x2="50" y2="71.16" stroke="#d9480f" stroke-width="1.2"/>
+<circle cx="30" cy="71.16" r="0.9" fill="#d9480f"/>
+<line x1="130" y1="71.16" x2="170" y2="71.16" stroke="#d9480f" stroke-width="1.2"/>
+<circle cx="150" cy="71.16" r="0.9" fill="#d9480f"/>
+<line x1="250" y1="71.16" x2="290" y2="71.16" stroke="#d9480f" stroke-width="1.2"/>
+<circle cx="270" cy="71.16" r="0.9" fill="#d9480f"/>
+<line x1="370" y1="71.16" x2="410" y2="71.16" stroke="#d9480f" stroke-width="1.2"/>
+<circle cx="390" cy="71.16" r="0.9" fill="#d9480f"/>
+<line x1="490" y1="71.16" x2="530" y2="71.16" stroke="#d9480f" stroke-width="1.2"/>
+<circle cx="510" cy="71.16" r="0.9" fill="#d9480f"/>
+<line x1="610" y1="71.16" x2="650" y2="71.16" stroke="#d9480f" stroke-width="1.2"/>
+<circle cx="630" cy="71.16" r="0.9" fill="#d9480f"/>
 </g>
-<path d="M10,134.2 H250 M10,132.7 v3 M250,132.7 v3" stroke="#202124" stroke-width="0.3" fill="none"/>
-<text x="130" y="133" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="2.6" fill="#202124">repeat 24 cm</text>
-<path d="M617,26 V127.2 M615.5,26 h3 M615.5,127.2 h3" stroke="#202124" stroke-width="0.3" fill="none"/>
-<text x="619" y="77.6" font-family="Segoe UI, Arial, sans-serif" font-size="2.6" fill="#202124">depth 10.1 cm</text>
-<text x="6" y="147.2" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">ROOM ↓</text>
-<circle cx="24" cy="146.4" r="0.9" fill="#d9480f"/>
-<text x="26" y="147.2" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">tab</text>
-<text x="48" y="147.2" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: pole Ø2.5 cm</text>
+<path d="M30,123.32 H270 M30,121.82 v3 M270,121.82 v3" stroke="#202124" stroke-width="0.3" fill="none"/>
+<text x="150" y="122.12" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="2.6" fill="#202124">repeat 24 cm</text>
+<path d="M657,26 V116.32 M655.5,26 h3 M655.5,116.32 h3" stroke="#202124" stroke-width="0.3" fill="none"/>
+<text x="659" y="72.16" font-family="Segoe UI, Arial, sans-serif" font-size="2.6" fill="#202124">depth 9.0 cm</text>
+<text x="6" y="136.32" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">ROOM ↓</text>
+<circle cx="24" cy="135.52" r="0.9" fill="#d9480f"/>
+<text x="26" y="136.32" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">tab</text>
+<text x="48" y="136.32" font-family="Segoe UI, Arial, sans-serif" font-size="2.4" fill="#5f6368">rail: pole Ø2.5 cm</text>
 </g>
 <g transform="translate(0,702.1)">
 <rect x="0" y="0" width="305.78" height="98.51" fill="#ffffff"/>

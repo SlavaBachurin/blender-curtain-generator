@@ -10,7 +10,7 @@ Pleated curtains for ArchViz. The add-on starts from a flat sheet of fabric and 
 "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --factory-startup --command extension build --source-dir curtain_generator --output-dir dist
 ```
 
-2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-2.1.1.zip`.
+2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-2.2.0.zip`.
 
 ## Use
 

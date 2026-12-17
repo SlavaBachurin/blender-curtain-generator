@@ -41,7 +41,7 @@ Each curtain object is one panel. For a pair, add two curtains. Any objects in t
 
 Double and triple pinch headers are lofted through three cross-sections: the fanned top edge, the closed pinch at the stitching, and the fanned profile again at the header's lower edge. The cross-sections are drawn in [pleat_types/pleat_types.md](pleat_types/pleat_types.md).
 
-The number of pleats/waves is fitted to the rail width, and the spacing is adjusted slightly so they fit exactly. Wave, eyelet, tab-top, pencil and rod-pocket headers always have an odd number of half-waves (so an even number of carriers, eyelets or tabs): the first and last fold both bulge toward the room, and both side edges turn back toward the wall the same way. On eyelet curtains the fabric runs on past the outer eyelets: a straight end goes back to the wall side and stops 3 cm further along the pole (**Edge offset**). The rail width includes these ends. **Fabric above eyelets** (default 2.5 cm) is the distance from the eyelet ring to the top edge; the curtain height is measured from the top edge, so a larger value lowers the pole, not the hem. On tab top curtains the fabric runs flat along the pole under each tab and waves between the tabs; the outer tabs end flush with the side edges. The top of a rod pocket curtain is a real sleeve: the fabric goes up behind the rod, over it and down the front to a seam below, and the whole sleeve gathers along the rod inside it. With a **Ruffle height** a second seam closes it above the rod, and both layers stand on up.
+The number of pleats/waves is fitted to the rail width, and the spacing is adjusted slightly so they fit exactly. Wave, eyelet, tab-top, pencil and rod-pocket headers always have an odd number of half-waves (so an even number of carriers, eyelets or tabs): the first and last fold both bulge toward the room, and both side edges turn back toward the wall the same way. On eyelet curtains the fabric runs on past the outer eyelets: a straight end goes back to the wall side and stops 3 cm further along the pole (**Edge offset**). The rail width includes these ends. **Fabric above eyelets** (default 2.5 cm) is the distance from the eyelet ring to the top edge; the curtain height is measured from the top edge, so a larger value lowers the pole, not the hem. On tab top curtains the fabric runs flat along the pole under each tab and waves between the tabs; the outer tabs end flush with the side edges. The top of a rod pocket curtain is a real sleeve: the fabric goes up behind the rod, over it and down the front to a seam below. It gathers along the rod and hangs on it: the folds are shallow where the weight presses them on the rod and reach their full depth at the seam. With a **Ruffle height** a second seam closes it above the rod, and both layers stand on up.
 
 ## Settings worth knowing
 
@@ -75,7 +75,7 @@ Solidify more than doubles the triangles. Skip it for sheers: light would pass t
   | Wave | 4.5k | 1 min |
   | Single, double and triple pinch, goblet, box, inverted box | 9–12k | 2.7–3.8 min |
   | Pencil | 18k | 4 min |
-  | Rod pocket | 19k | 7 min |
+  | Rod pocket | 18k | 6 min |
 
   Time scales roughly with rail width. Lower the resolution for drafts.
 - **The object scale must be 1.** Sizes are real-world.

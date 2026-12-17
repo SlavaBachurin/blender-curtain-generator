@@ -33,7 +33,7 @@ CLOTH = "Curtain Cloth"
 GATHER = "Curtain Gather"
 OLD_THICK = "Curtain Thickness"     # Solidify that earlier versions added
 NODE_GROUP = "Curtain Gather"
-NODE_VERSION = 4
+NODE_VERSION = 5
 
 GATHER_START = 2.0  # frame the header starts to gather
 STIFF_DEPTH = 0.10  # interlining of a stiffened header, below the top edge
@@ -95,16 +95,25 @@ def row_depths(sections, band, height, dz_head, dz):
 
 
 def _row_places(hd, depths):
-    """y and z of every row of the sheet before it gathers. Straight down,
-    unless the top is bent into a sleeve around the rod; the sleeve is
-    straight along the rail, so the sheet still isn't stretched."""
+    """For every row of the sheet: its y and z before it gathers, the direction
+    in which its folds swing (unit vectors) and how far, relative to the
+    header profile. Straight down, swinging in y, unless the top is bent into
+    a sleeve around the rod; the sleeve is straight along the rail, so the
+    sheet isn't stretched."""
     d = np.array(depths)
+    n = len(d)
+    way, size = np.tile((0.0, 1.0, 0.0), (n, 1)), np.ones(n)
     if not hd.wrap:
-        return np.zeros(len(d)), -d
-    w = np.array([(-y, z) for y, z in hd.wrap])     # Blender: -Y toward the room
-    s = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(w, axis=0).T))))
-    return (np.interp(d, s, w[:, 0]),
-            np.where(d <= s[-1], np.interp(d, s, w[:, 1]), w[-1, 1] - (d - s[-1])))
+        return np.zeros(n), -d, way, size
+    w = np.array(hd.wrap) * (-1.0, 1.0, 1.0, -1.0)      # Blender: -Y toward the room
+    s = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(w[:, :2], axis=0).T))))
+    y, z, dy, dz = (np.interp(d, s, w[:, k]) for k in range(4))
+    below = d > s[-1]
+    z[below] = w[-1, 1] - (d[below] - s[-1])
+    size = np.hypot(dy, dz)
+    bent = size > 1e-6
+    way[bent, 1], way[bent, 2] = dy[bent] / size[bent], dz[bent] / size[bent]
+    return y, z, way, size
 
 
 def _noise(rng, x, z, scales):
@@ -155,7 +164,7 @@ def build_mesh(c):
         height += hd.band + hd.wrap[-1][1]
     depths = row_depths(secs, hd.band, height, dz_head, c.row_spacing)
     nz = len(depths)
-    ry, rz = _row_places(hd, depths)
+    ry, rz, way, size = _row_places(hd, depths)
 
     heads = [_mean_headings(p, nx) for _, p in secs]
 
@@ -197,9 +206,9 @@ def build_mesh(c):
         flat[j, :, 0] = s - L / 2.0
         flat[j, :, 1] = ry[j]
         flat[j, :, 2] = rz[j]
-        tx, ty = prof[:, 0], -prof[:, 1] * amp
+        tx, ty = prof[:, 0], -prof[:, 1] * amp * size[j]
         preview[j, :, 0] = tx - flat[j, :, 0]
-        preview[j, :, 1] = ty
+        preview[j, :, 1:] = ty[:, None] * way[j, 1:]
         if d > hd.band + eps:
             continue
         if hd.pin[0] == "band":
@@ -237,6 +246,7 @@ def build_mesh(c):
                             ("cg_pin", "FLOAT", pin.astype(float)),
                             ("cg_base", "FLOAT_VECTOR", base),
                             ("cg_head", "FLOAT", head),
+                            ("cg_way", "FLOAT_VECTOR", np.repeat(way, ncol, axis=0)),
                             ("cg_len0", "FLOAT", len0),
                             ("cg_len1", "FLOAT", len1)):
         at = me.attributes.new(name, typ, "POINT")
@@ -293,8 +303,9 @@ def node_group():
         f    = smoothstep(frame; cg_t0, cg_t0 + cg_dur)
         edge = mix(cg_len0, cg_len1, f) * (cos, sin)(f * cg_head)
         x    = sum of the edges before the vertex - half the row's sum + f * cg_base.x
-        y    = the row's own y + sum of the edges before the vertex + f * cg_base.y
-    (a row's y is 0, except in a sleeve around a rod)"""
+        q    = sum of the edges before the vertex + f * cg_base.y
+        y, z = the row's own place + q * cg_way
+    (cg_way is the y axis, except in a sleeve around a rod)"""
     ng = bpy.data.node_groups.get(NODE_GROUP)
     if ng and ng.get("cg_version") == NODE_VERSION:
         return ng
@@ -376,7 +387,15 @@ def node_group():
     pos = vec("ADD", 600, 50, pos,
               scale(450, -150, attr("cg_base", "FLOAT_VECTOR", 280, -250), f))
 
-    # offset from the flat sheet, in x and y (from the row's own y), for pinned vertices only
+    # the folds swing along the row's own direction instead of y
+    part = node("ShaderNodeSeparateXYZ", 750, 250)
+    feed(part.inputs[0], pos)
+    along = node("ShaderNodeCombineXYZ", 900, 250)
+    feed(along.inputs["X"], part.outputs["X"])
+    pos = vec("ADD", 1050, 250, along.outputs["Vector"],
+              scale(900, 400, attr("cg_way", "FLOAT_VECTOR", 750, 450), part.outputs["Y"]))
+
+    # offset from the place in the sheet, in x and along the swing, for pinned vertices only
     flat = vec("MULTIPLY", 600, -150, node("GeometryNodeInputPosition", 450, -300).outputs[0],
                (1.0, 0.0, 0.0))
     off = scale(900, 50, vec("SUBTRACT", 750, 50, pos, flat),

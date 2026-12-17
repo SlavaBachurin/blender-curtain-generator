@@ -186,10 +186,11 @@ Top view: svg/11_rod_pocket.svg
 Typical values: rod Ø 1.6 cm, fullness 2.5–3, irregular gathers ~2.6 cm
 Controls in UI: fullness, irregularity (seed), rod diameter, optional ruffle height above the rod
 Pin band: the sleeve around the rod
-Notes: a two-layer sleeve with the rod inside: the fabric goes up behind the rod, over it and down the front,
-       to a seam under the rod. Where the front bulges out, the back lies against the rod, and the other way
-       round, so the rod never cuts through the folds. The drawing shows both layers from above, and the sleeve
-       from the side with the two extreme positions as thin lines. The bunching is irregular and varies from
+Notes: a two-layer sleeve that hangs on the rod: the fabric goes up behind the rod, over it and down the front,
+       to a seam under the rod. The curtain's weight pulls it taut, so the valleys of the gathers lie on the
+       rod, the ridges stand off it only a little, and both layers drop straight to the seam, where the folds
+       reach their full depth. The drawing shows both layers from above, and the sleeve from the side, with a
+       ridge and a valley as thin lines. The bunching is irregular and varies from
        photo to photo, so a seeded random profile suits it best.
 ```
 

@@ -12,8 +12,9 @@ returns a Header with:
                the last section use the last one (the preview)
     band       depth of the held header, m
     pin        pinning rule: ("band",) or ("spots", depth, [x...], half_width)
-    wrap       cross-section (y, z) of a sleeve the top of the sheet is bent into,
-               from its first row to the end of the band; None = a flat sheet
+    wrap       cross-section of a sleeve the top of the sheet is bent into, from
+               its first row to the end of the band: (y, z, dy, dz), see
+               sleeve(); None = a flat sheet
     helpers    rod / tab geometry to add next to the curtain
     notes      simulation proxies the user should know about
 """
@@ -227,37 +228,54 @@ def gathered_profile(span, half_period, fullness, seed, period_spread=0.3, amp_s
     return pts
 
 
-def sleeve(pole_r, swing, ruffle, clear=0.2, gap=0.15):
-    """Cross-section of a rod pocket, across the rod: polyline of (y, z) from
-    the lower seam up the back, over the rod and down the front to the same
-    seam; the top at z = 0. Returns (polyline, height of the rod's centre).
+def _taut(rho, start, seam, side, n=24):
+    """Fabric pulled taut from `start` over a circle of radius rho round the
+    origin down to `seam`, on the room side (side = 1) or the wall side (-1).
+    start None = the top of the circle. Always the same number of points."""
+    def touch(p, turn):     # angle where the line from p touches the circle
+        return (math.atan2(p[1], side * p[0]) +
+                turn * math.acos(min(1.0, rho / math.hypot(*p))))
+    t0 = math.pi / 2 if start is None else touch(start, -1.0)
+    t1 = touch(seam, 1.0)
+    arc = [(side * rho * math.cos(t0 + (t1 - t0) * i / n), rho * math.sin(t0 + (t1 - t0) * i / n))
+           for i in range(n + 1)]
+    return ([start] if start else []) + arc + [seam]
 
-    The gathers move the whole cross-section to and fro by up to `swing`, so
-    where the front bulges out the back lies against the rod, and the other
-    way round. The sleeve is deeper than the rod by that much, and the rod
-    stays inside it everywhere. A ruffle is a second seam above the rod, with
-    both layers standing on it."""
+
+def sleeve(pole_r, swing, ruffle, clear=0.15, gap=0.15, top=0.3):
+    """Cross-section of a rod pocket that hangs on its rod. Returns
+    (path, height of the rod's centre). The path runs from the seam under the
+    rod up the back, over the rod and down the front to the same seam; the
+    top is at z = 0. Its points are (y, z, dy, dz): where the gathers swing by
+    q (-swing..swing, + to the room), the fabric is at (y + q dy, z + q dz).
+
+    Both extremes are fabric pulled taut by the curtain's weight, from the
+    top of the rod to the seam. The valleys (q = -swing) lie on the rod, the
+    ridges (q = swing) stand off it, only `top` of the full swing where the
+    weight presses them down. Below the seam the fabric swings in full. A
+    ruffle stands on a second seam, just above the rod."""
     R = pole_r + clear
-    A = R + swing
-    b = math.sqrt(R * A)        # flattest ellipse a circle of radius R can roll in
+    rise = 2.0 * top * swing                    # ridges above valleys, on the rod
+    low = -max(R + rise + 1.0, R + 1.2 * swing)
+    high = R + rise + 0.3
 
-    def side(up):
-        """Half of the front outline, from the widest point to the top/bottom."""
-        if up and ruffle <= 0.0:
-            return [(A * math.cos(t), b * math.sin(t))
-                    for t in (math.pi / 2 * i / 24 for i in range(25))]
-        # around the rod at full swing, then straight to the seam
-        z = R + max(1.0, 0.6 * swing)
-        d = math.hypot(swing, z)
-        t1 = math.atan2(z, -swing) - math.acos(R / d)
-        out = [(swing + R * math.cos(t1 * i / 24), R * math.sin(t1 * i / 24)) for i in range(25)]
-        return out + [(gap, z)] + ([(gap, z + ruffle), (0.0, z + ruffle + gap)] if up else [])
+    def half(q, side):
+        rho = R + (rise if q > 0 else 0.0)
+        g = side * gap
+        if ruffle <= 0.0:
+            return _taut(rho, None, (q + g, low), side)
+        return ([(0.8 * q, high + ruffle + gap), (0.8 * q + g, high + ruffle)] +
+                _taut(rho, (top * q + g, high), (q + g, low), side))
 
-    top, low = side(True), side(False)
-    front = top[::-1] + [(y, -z) for y, z in low[1:]]
-    path = [(-y, z) for y, z in front[:0:-1]] + front
-    z0 = front[0][1]
-    return [(y, z - z0) for y, z in path], -z0
+    def loop(q):
+        return half(q, -1.0)[:0:-1] + half(q, 1.0)
+
+    valley, ridge = loop(-swing), loop(swing)
+    z0 = max(z for _, z in ridge)
+    path = [((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 - z0,
+             (b[0] - a[0]) / (2.0 * swing), (b[1] - a[1]) / (2.0 * swing))
+            for a, b in zip(valley, ridge)]
+    return path, -z0
 
 
 def lobes(x0, base, k, angles_deg, depth, valley=0.3, r_factor=0.45):
@@ -403,7 +421,7 @@ def header(p):
         if t == "ROD_POCKET":
             swing = max(abs(y) for _, y in pts) * (1.0 + p.get("irregularity", 0.0))
             wrap, z_rod = sleeve(p["pole_diameter"] / 2.0, swing, p["ruffle"])
-            band = arclen(wrap)
+            band = arclen([q[:2] for q in wrap])
             helpers.append(("ROD", z_rod, p["pole_diameter"] / 2.0))
         sections = [(0.0, pts)]
 
@@ -459,7 +477,7 @@ def header(p):
     if waves:
         waves = tuple(m(x - cx) for x in waves)
     if wrap:
-        wrap = [(m(y), m(z)) for y, z in wrap]
+        wrap = [(m(y), m(z), dy, dz) for y, z, dy, dz in wrap]
     L = arclen(sections[0][1])
     return Header(waves=waves, wrap=wrap, sections=sections, band=m(band), pin=pin, helpers=hs, notes=notes,
                   repeat=m(repeat), fullness=L / p["width"])

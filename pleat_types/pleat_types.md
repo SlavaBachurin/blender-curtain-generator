@@ -23,6 +23,7 @@ Typical values: carrier spacing 6 cm (repeat 12 cm), fullness 2.0, depth ~10 cm
 Controls in UI: fullness (1.6–2.6), carrier spacing (5–10 cm), lobe roundness, randomness
 Pin band: only the top edge at the carriers (snap tape is soft, ~3 cm); folds hold by fullness, not stiffness
 Notes: very regular, symmetrical S-curve; the fabric crosses the rail at every carrier.
+       Odd number of half-waves (even carrier count): both edge waves bulge toward the room.
        Depth follows from fullness and carrier spacing.
        Hangs as clean vertical columns; the hem barely flares.
 ```
@@ -149,11 +150,15 @@ Notes: the mirror image of the box pleat: the folds meet on the room side, the b
 Name: Eyelet / Grommet
 Priority: high (residential, very common with ready-made curtains)
 Top view: svg/09_eyelet.svg
-Typical values: pole Ø 2.8 cm, eyelet spacing on the pole 9 cm (repeat 18 cm), fullness 1.9, depth ~13 cm
-Controls in UI: fullness, eyelet spacing, pole diameter, eyelet diameter, even count enforced
-Pin band: a ring of fabric around each eyelet (~4 cm interlining); fabric between eyelets is free
-Notes: large, deep, soft waves. The count must be even so both edges turn back to the wall.
-       The top edge between eyelets sags slightly, which the simulation produces naturally.
+Typical values: pole Ø 2.8 cm, eyelet spacing on the pole 9 cm (repeat 18 cm), fullness 1.9, depth ~13 cm,
+          2.5 cm of fabric above the eyelet rings
+Controls in UI: fullness, eyelet spacing, edge offset, pole diameter, eyelet diameter, fabric above eyelets, even eyelet count enforced
+Pin band: a ring of fabric around each eyelet (~4 cm interlining); fabric between eyelets is free,
+          but the top 10 cm is stiffened (interlining), so it doesn't sag
+Notes: large, deep, soft waves. The eyelet count must be even (an odd number of half-waves), so the first and last
+       waves both bulge toward the room and both edges turn back to the wall.
+       Past the first and last eyelet the fabric runs straight to the back of the curtain; the side edge ends
+       3 cm further along the pole.
 ```
 
 ## 10 · Tab top
@@ -163,10 +168,12 @@ Notes: large, deep, soft waves. The count must be even so both edges turn back t
 Name: Tab top
 Priority: low (casual residential)
 Top view: svg/10_tab_top.svg
-Typical values: pole Ø 2.5 cm, tab spacing 12 cm, fullness 1.35, depth ~10 cm
+Typical values: pole Ø 2.5 cm, tab spacing 12 cm, fullness 1.35, depth ~9 cm
 Controls in UI: fullness, tab spacing, tab width and length, pole diameter
-Pin band: tab loops only; the fabric between tabs is free and sags into soft scallops
-Notes: the tab loops themselves are separate small geometry around the pole.
+Pin band: the stitched top edge (2 cm); the top 10 cm is stiffened (interlining), so it doesn't sag
+Notes: a tab hangs flat on the pole, so the fabric runs along the pole under each tab and the tab meets it
+       over its whole width; the waves are between the tabs. The outer tabs end flush with the side edges.
+       The tab loops themselves are separate small geometry around the pole.
 ```
 
 ## 11 · Rod pocket
@@ -179,8 +186,12 @@ Top view: svg/11_rod_pocket.svg
 Typical values: rod Ø 1.6 cm, fullness 2.5–3, irregular gathers ~2.6 cm
 Controls in UI: fullness, irregularity (seed), rod diameter, optional ruffle height above the rod
 Pin band: the sleeve around the rod
-Notes: simplified here to a single layer. In reality it's a two-layer sleeve with irregular
-       bunching that varies from photo to photo, so a seeded random profile suits it best.
+Notes: a two-layer sleeve that hangs on the rod: the fabric goes up behind the rod, over it and down the front,
+       to a seam under the rod. The curtain's weight pulls it taut, so the valleys of the gathers lie on the
+       rod, the ridges stand off it only a little, and both layers drop straight to the seam, where the folds
+       reach their full depth. The drawing shows both layers from above, and the sleeve from the side, with a
+       ridge and a valley as thin lines. The bunching is irregular and varies from
+       photo to photo, so a seeded random profile suits it best.
 ```
 
 ---

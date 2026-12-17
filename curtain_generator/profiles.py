@@ -9,9 +9,12 @@ returned in metres. Plan-view axes: x along the rail, y = 0 on the rail line,
 `header(p)` is the entry point. It takes a parameter dict (see DEFAULTS) and
 returns a Header with:
     sections   [(depth below top, polyline)] - lofted top to bottom; rows below
-               the last section use the last one (the prism start shape)
+               the last section use the last one (the preview)
     band       depth of the held header, m
     pin        pinning rule: ("band",) or ("spots", depth, [x...], half_width)
+    wrap       cross-section of a sleeve the top of the sheet is bent into, from
+               its first row to the end of the band: (y, z, dy, dz), see
+               sleeve(); None = a flat sheet
     helpers    rod / tab geometry to add next to the curtain
     notes      simulation proxies the user should know about
 """
@@ -36,34 +39,51 @@ TYPES = [
     ("ROD_POCKET", "Rod pocket", "Sleeve bunched on a rod"),
 ]
 
-# Per-type defaults (cm unless stated). Applied when the type changes.
+# Per-type presets (cm unless stated), applied when the type changes:
+# heading values, then the mesh (res = spacing along the fabric, row = row
+# spacing below the header) and the simulation (frames; gather_frames = frames one
+# pleat takes to gather). Simple wave-like headings settle well on a coarse
+# mesh; pinches, goblets, boxes and gathers need about 1 cm along the fabric
+# for a clean header.
 DEFAULTS = {
     "WAVE": dict(fullness=2.0, spacing=6.0, roundness=0.75, header_depth=3.0,
-                 res=2.0, frames=150),
+                 res=2.0, row=3.5, frames=200, gather_frames=50),
     "PENCIL": dict(fullness=2.5, gather=0.8, spacing=8.0, header_depth=7.5,
-                   res=0.5, frames=200),
+                   res=0.7, row=3.5, frames=250, gather_frames=60),
     "PINCH_SINGLE": dict(spacing=10.0, allowance=12.0, pinch_width=1.0,
-                         header_depth=10.0, res=0.5, frames=250),
+                         header_depth=10.0, res=1.0, row=3.5, frames=300, gather_frames=60),
     "PINCH_DOUBLE": dict(spacing=10.0, allowance=14.0, pinch_width=1.2, fan_angle=18.0,
-                         pinch_height=9.0, res=0.4, frames=300),
+                         pinch_height=9.0, res=1.0, row=3.5, frames=300, gather_frames=60),
     "PINCH_TRIPLE": dict(spacing=10.0, allowance=18.0, pinch_width=1.5, fan_angle=32.0,
-                         pinch_height=9.0, res=0.4, frames=300),
+                         pinch_height=9.0, res=1.0, row=3.5, frames=300, gather_frames=60),
     "GOBLET": dict(spacing=12.0, cup_diameter=4.5, pinch_width=1.2, header_depth=10.0,
-                   res=0.5, frames=250),
-    "BOX": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=0.5, frames=250),
-    "BOX_INVERTED": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=0.5, frames=250),
+                   res=1.0, row=3.5, frames=300, gather_frames=60),
+    "BOX": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=1.0, row=3.5,
+                frames=300, gather_frames=60),
+    "BOX_INVERTED": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=1.0, row=3.5,
+                         frames=300, gather_frames=60),
     "EYELET": dict(fullness=1.9, spacing=9.0, pole_diameter=2.8, eyelet_diameter=4.0,
-                   roundness=0.75, res=2.0, frames=150),
+                   eyelet_margin=2.5, edge=3.0,
+                   roundness=0.75, res=2.0, row=4.0, frames=200, gather_frames=50,
+                   mass=1.0, bending=2.0, tension=80.0, header_stiffness=100.0),
     "TAB_TOP": dict(fullness=1.35, spacing=12.0, pole_diameter=2.5, tab_width=4.0,
-                    tab_length=6.0, res=2.0, frames=150),
+                    tab_length=6.0, res=2.0, row=4.0, frames=200, gather_frames=50,
+                    mass=1.0, bending=2.0, tension=80.0, header_stiffness=100.0),
     "ROD_POCKET": dict(fullness=2.6, gather=1.3, pole_diameter=1.6, ruffle=0.0,
-                       res=0.5, frames=200),
+                       res=0.8, row=3.5, frames=250, gather_frames=60),
 }
 
-# The narrowest feature the cloth mesh can carry, in mesh spacings. Smaller
-# features are widened for the simulation (see Header.notes).
-MIN_PINCH_SPACINGS = 7.5   # a pinch of 3 cm at 4 mm spacing (tested in the prototype)
-MIN_GATHER_SPACINGS = 4.0  # half a gather wave
+# The fabric (cloth settings, no unit conversion) of types that don't set their
+# own above. Eyelet and tab top curtains are heavy, with a stiffened top.
+FABRIC = dict(mass=0.3, bending=0.5, tension=40.0, header_stiffness=0.0)
+
+RING_WIRE = 0.4  # radius of the eyelet ring's tube, cm
+
+# The narrowest feature the mesh can carry, in mesh spacings. Pinned header
+# loops are placed exactly, so they need few; smaller ones are widened (see
+# Header.notes).
+MIN_PINCH_SPACINGS = 1.0
+MIN_GATHER_SPACINGS = 1.5
 
 
 @dataclass
@@ -75,6 +95,8 @@ class Header:
     notes: list = field(default_factory=list)
     repeat: float = 0.0
     fullness: float = 0.0
+    waves: tuple = None         # x range of the repeating part, without straight ends
+    wrap: list = None
 
 
 # ----------------------------------------------------------------- helpers
@@ -137,25 +159,65 @@ def alternating_waves(half_spacings, amps, exponent=1.0, samples=24):
     return pts, x
 
 
-def even_count(span, size, minimum=2):
-    return max(minimum, 2 * round(span / (2.0 * size)))
+def odd_count(span, size, minimum=3):
+    """Odd number of half-waves nearest span / size: the first and the last
+    half-wave then lie on the same side (the room side), so both edges of the
+    panel look alike. The attachment count (half-waves + 1) is even."""
+    n = 2 * round((span / size - 1.0) / 2.0) + 1
+    return max(minimum, n)
 
 
 # ------------------------------------------------------------ the profiles
 
-def wave_profile(span, half_spacing, fullness, exponent):
-    n = even_count(span, half_spacing)
-    hs = span / n
-    f = lambda a: arclen(alternating_waves([hs] * n, [a] * n, exponent)[0]) / span
-    amp = solve(f, fullness, 0.01, 60.0)
-    pts, _ = alternating_waves([hs] * n, [amp] * n, exponent)
-    return pts, [i * hs for i in range(n + 1)], 2 * hs
+def with_tails(pts, edge, depth, samples=12):
+    """Straight fabric ends past the first and the last attachment point: each
+    runs from there back to the wall side of the waves, `edge` further out."""
+    x0, x1 = pts[0][0], pts[-1][0]
+    line = [(edge * j / samples, -depth * j / samples) for j in range(samples, 0, -1)]
+    return ([(x0 - dx, y) for dx, y in line] + pts +
+            [(x1 + dx, y) for dx, y in reversed(line)])
+
+
+def wave_profile(span, half_spacing, fullness, exponent, edge=0.0):
+    """edge > 0 adds straight ends (with_tails) inside the same span."""
+    edge = min(edge, span / 4.0)
+    n = odd_count(span - 2.0 * edge, half_spacing)
+    hs = (span - 2.0 * edge) / n
+
+    def make(a):
+        pts, _ = alternating_waves([hs] * n, [a] * n, exponent)
+        return with_tails(pts, edge, a) if edge > 0 else pts
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.01, 60.0)
+    return make(amp), [i * hs for i in range(n + 1)], 2 * hs
+
+
+def tab_profile(span, spacing, tab, fullness, samples=24):
+    """The fabric runs flat along the rail under each tab, so a tab meets it
+    over its whole width, and swings to the room side and the wall side in
+    turn between them. The outer tabs end flush with the side edges.
+    Returns (pts, tab centres, repeat, tab width)."""
+    n = odd_count(span - tab, spacing)
+    tab = min(tab, 0.6 * span / (n + 1))        # leave room for the waves
+    hs = (span - tab) / n
+    gap = hs - tab
+
+    def make(a):
+        pts = [(0.0, 0.0)]
+        for i in range(n):
+            x, side = i * hs + tab, (a if i % 2 == 0 else -a)
+            pts += [(x + gap * j / samples, side * math.sin(math.pi * j / samples) ** 2)
+                    for j in range(samples + 1)]
+        return pts + [(span, 0.0)]
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.0, 60.0)
+    return make(amp), [tab / 2.0 + i * hs for i in range(n + 1)], 2 * hs, tab
 
 
 def gathered_profile(span, half_period, fullness, seed, period_spread=0.3, amp_spread=0.35):
     """Irregular gathers (pencil, rod pocket). Seeded, so repeatable."""
     rng = random.Random(seed)
-    n = max(2, round(span / half_period))
+    n = odd_count(span, half_period)
     sp = [1.0 + period_spread * (2.0 * rng.random() - 1.0) for _ in range(n)]
     k = span / sum(sp)
     sp = [s * k for s in sp]
@@ -164,6 +226,56 @@ def gathered_profile(span, half_period, fullness, seed, period_spread=0.3, amp_s
     amp = solve(f, fullness, 0.01, 30.0)
     pts, _ = alternating_waves(sp, [amp * r for r in rel], samples=12)
     return pts
+
+
+def _taut(rho, start, seam, side, n=24):
+    """Fabric pulled taut from `start` over a circle of radius rho round the
+    origin down to `seam`, on the room side (side = 1) or the wall side (-1).
+    start None = the top of the circle. Always the same number of points."""
+    def touch(p, turn):     # angle where the line from p touches the circle
+        return (math.atan2(p[1], side * p[0]) +
+                turn * math.acos(min(1.0, rho / math.hypot(*p))))
+    t0 = math.pi / 2 if start is None else touch(start, -1.0)
+    t1 = touch(seam, 1.0)
+    arc = [(side * rho * math.cos(t0 + (t1 - t0) * i / n), rho * math.sin(t0 + (t1 - t0) * i / n))
+           for i in range(n + 1)]
+    return ([start] if start else []) + arc + [seam]
+
+
+def sleeve(pole_r, swing, ruffle, clear=0.15, gap=0.15, top=0.3):
+    """Cross-section of a rod pocket that hangs on its rod. Returns
+    (path, height of the rod's centre). The path runs from the seam under the
+    rod up the back, over the rod and down the front to the same seam; the
+    top is at z = 0. Its points are (y, z, dy, dz): where the gathers swing by
+    q (-swing..swing, + to the room), the fabric is at (y + q dy, z + q dz).
+
+    Both extremes are fabric pulled taut by the curtain's weight, from the
+    top of the rod to the seam. The valleys (q = -swing) lie on the rod, the
+    ridges (q = swing) stand off it, only `top` of the full swing where the
+    weight presses them down. Below the seam the fabric swings in full. A
+    ruffle stands on a second seam, just above the rod."""
+    R = pole_r + clear
+    rise = 2.0 * top * swing                    # ridges above valleys, on the rod
+    low = -max(R + rise + 1.0, R + 1.2 * swing)
+    high = R + rise + 0.3
+
+    def half(q, side):
+        rho = R + (rise if q > 0 else 0.0)
+        g = side * gap
+        if ruffle <= 0.0:
+            return _taut(rho, None, (q + g, low), side)
+        return ([(0.8 * q, high + ruffle + gap), (0.8 * q + g, high + ruffle)] +
+                _taut(rho, (top * q + g, high), (q + g, low), side))
+
+    def loop(q):
+        return half(q, -1.0)[:0:-1] + half(q, 1.0)
+
+    valley, ridge = loop(-swing), loop(swing)
+    z0 = max(z for _, z in ridge)
+    path = [((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 - z0,
+             (b[0] - a[0]) / (2.0 * swing), (b[1] - a[1]) / (2.0 * swing))
+            for a, b in zip(valley, ridge)]
+    return path, -z0
 
 
 def lobes(x0, base, k, angles_deg, depth, valley=0.3, r_factor=0.45):
@@ -268,24 +380,37 @@ def header(p):
     pin = ("band",)
     helpers = []
     sections = None
+    waves = None
+    wrap = None
 
-    if t in ("WAVE", "EYELET", "TAB_TOP"):
+    if t in ("WAVE", "EYELET"):
         pts, attach, repeat = wave_profile(span, p["spacing"], p["fullness"],
-                                           p.get("roundness", 1.0) if t != "TAB_TOP" else 1.0)
+                                           p.get("roundness", 1.0),
+                                           p["edge"] if t == "EYELET" else 0.0)
+        waves = (attach[0], attach[-1])
         if t == "EYELET":
             r = p["eyelet_diameter"] / 2.0
-            drop = r + 1.0                      # eyelet centre below the top edge
+            # eyelet centre below the top edge: the fabric above, then the ring
+            drop = p["eyelet_margin"] + 2.0 * RING_WIRE + r
             band = drop + r + 1.0
             pin = ("spots", band, attach, r + 1.0)
             helpers.append(("ROD", -drop, p["pole_diameter"] / 2.0))
             helpers.append(("RINGS", -drop, r, [x for x in attach]))
-        elif t == "TAB_TOP":
-            tw = p["tab_width"]
-            band = 1.0
-            pin = ("spots", band, attach, tw / 2.0)
-            pole_r = p["pole_diameter"] / 2.0
-            helpers.append(("ROD", p["tab_length"], pole_r))
-            helpers.append(("TABS", p["tab_length"], pole_r, tw, attach))
+        sections = [(0.0, pts)]
+
+    elif t == "TAB_TOP":
+        pts, attach, repeat, tw = tab_profile(span, p["spacing"], p["tab_width"], p["fullness"])
+        if tw < p["tab_width"] - 1e-6:
+            notes.append(f"Tab width {p['tab_width']:.1f} cm is reduced to {tw:.1f} cm "
+                         f"to leave room between the tabs")
+        waves = (attach[0], attach[-1])
+        # Held along the whole top edge, not only at the tabs: next to a tab
+        # the fabric runs along the rail, so free fabric between two tabs
+        # could swing to either side.
+        band = 2.0
+        pole_r = p["pole_diameter"] / 2.0
+        helpers.append(("ROD", p["tab_length"], pole_r))
+        helpers.append(("TABS", p["tab_length"], pole_r, tw, attach))
         sections = [(0.0, pts)]
 
     elif t in ("PENCIL", "ROD_POCKET"):
@@ -294,9 +419,10 @@ def header(p):
         pts = gathered_profile(span, hp, p["fullness"], p["seed"], *spread)
         repeat = 2 * hp
         if t == "ROD_POCKET":
-            pocket = p["pole_diameter"] + 2.0
-            band = p["ruffle"] + pocket
-            helpers.append(("ROD", -(p["ruffle"] + pocket / 2.0), p["pole_diameter"] / 2.0))
+            swing = max(abs(y) for _, y in pts) * (1.0 + p.get("irregularity", 0.0))
+            wrap, z_rod = sleeve(p["pole_diameter"] / 2.0, swing, p["ruffle"])
+            band = arclen([q[:2] for q in wrap])
+            helpers.append(("ROD", z_rod, p["pole_diameter"] / 2.0))
         sections = [(0.0, pts)]
 
     elif t in ("PINCH_SINGLE", "PINCH_DOUBLE", "PINCH_TRIPLE"):
@@ -348,6 +474,10 @@ def header(p):
             hs.append(("RINGS", m(h[1]), m(h[2]), [m(x - cx) for x in h[3]]))
         elif h[0] == "TABS":
             hs.append(("TABS", m(h[1]), m(h[2]), m(h[3]), [m(x - cx) for x in h[4]]))
+    if waves:
+        waves = tuple(m(x - cx) for x in waves)
+    if wrap:
+        wrap = [(m(y), m(z), dy, dz) for y, z, dy, dz in wrap]
     L = arclen(sections[0][1])
-    return Header(sections=sections, band=m(band), pin=pin, helpers=hs, notes=notes,
+    return Header(waves=waves, wrap=wrap, sections=sections, band=m(band), pin=pin, helpers=hs, notes=notes,
                   repeat=m(repeat), fullness=L / p["width"])

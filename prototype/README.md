@@ -32,3 +32,22 @@ To export top-view slices of a result (depths in cm below the top):
    - 300 vs 150 frames: hem depth still grows (8.4 → 12–13 cm), so 150 frames is too short for this type.
    - `out/triple_v3_b3sec` was a misread of this idea (the third section as an unpinned start shape) and is obsolete.
    - Comparison: `out/triple_v4_slices_compare.png` (left: old header, right: three-section header; rows at 0, 9, 18, 30, 60, 120, 240 cm below the top).
+
+## Gather method (13 Dec 2026): `gather_proto.py`
+
+The idea from `BlenderExample/Curtains&TuilleAsOne.blend`: the curtain starts as a **flat sheet**, which is also its rest state, and only the header band is pinned. A Geometry Nodes modifier before the cloth slides every pinned vertex from the flat sheet into the catalogue profile, each pleat unit with its own start frame and duration. No Dynamic Mesh, anchors or rest shape key are needed.
+
+```bash
+"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python gather_proto.py -- --type WAVE --stiff-noise 1 --amp-jitter 0.15 --shrink 0.015 --t-spread 6 --frames 200 --out out/g_wave
+"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python gather_proto.py -- --type PINCH_TRIPLE --dx 0.01 --gather 60 --frames 300 --air 1 --air-settle 4 --stiff-noise 1 --amp-jitter 0.15 --shrink 0.015 --t-spread 6 --out out/g_triple
+python gather_compare.py out/cmp.svg out/g_a out/g_b      # plan slices side by side + how far the runs differ
+```
+
+Findings (1 m rail × 2.5 m; times with 5–6 runs sharing the CPU, so roughly 2× slower than alone):
+
+1. **The user's file is deterministic too:** its two side curtains share one pin pattern and end within 3 mm of each other. Variety has to come from the inputs.
+2. **Timing, depth jitter and stiffness noise alone barely change a wave** (0.4 cm mean difference between seeds): the header dictates the folds. **Uneven shrink** (cloth Shrink vertex group, low-frequency noise) is what breaks the symmetry: 1.5% gives 2 cm mean difference and visibly different hems; 3% (with a fine noise scale) crinkles the fabric like linen.
+3. **Gather timing spread must be small** (≈6 frames over a 50-frame gather). With 20 frames, neighbouring waves gather at very different moments and the fabric near the edge buckles the wrong way.
+4. **Triple pinch:** below the header the three folds now merge into soft larger folds, which the prism method never achieved. The sheet starts 2.5× the rail width, so the gather sets it swinging (hem width oscillating 0.1–1.45 m). Air damping 1 while gathering, then raised to 4 over 20 frames, settles the hem at 0.96–0.98 m by frame ~250. Air damping 5 throughout stops the swing but also keeps the folds narrow.
+5. **Mesh density per type:** wave at 3 × 5 cm (3.5k verts, 50 s) looks as good as at 2 × 3.5 cm (7.5k verts, 125 s). Triple pinch at 1.5 cm (11k verts, 204 s) has a soft body but a blocky header; at 1 cm (21.5k verts, 374 s) the header is clean. Next: a graded mesh, fine in the header band and coarse below.
+6. For comparison, the prism method needs 18 min for a 0.6 m triple-pinch panel.

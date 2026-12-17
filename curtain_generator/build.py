@@ -1,18 +1,27 @@
 """Mesh, cloth setup and settle for a curtain object.
 
-Method (see the project README for why):
-  * The header cross-sections are lofted and extruded straight down: the
-    "prism" start shape.
-  * A "Flat" shape key holds the same fabric laid flat (u = arc length).
-    Blender's cloth Rest Shape Key does nothing in 5.x, so instead Dynamic
-    Mesh is on and the Flat key is animated 0 -> 1 over the first frames:
-    frame 1 starts the cloth as the prism, after that rest lengths and bending
-    angles follow the flat sheet, so the fabric wants to unfold.
-  * The header is held by pinned anchor vertices (the same in both keys),
-    joined to the header vertices by loose edges with sewing springs.
+Method: gather a flat sheet (see the project README for why).
+  * The curtain is a FLAT sheet (u = distance along the fabric), which is
+    also the cloth's rest state: no Dynamic Mesh, shape keys or anchors.
+    The top of a rod pocket is bent into a sleeve around the rod before
+    anything else (Header.wrap), and the sleeve gathers along the rod.
+  * Only the header band is pinned. A Geometry Nodes modifier before the
+    cloth FOLDS the pinned band from the flat sheet into the header profile,
+    and the fabric below gathers and drapes by itself. What grows from 0 to 1
+    is the fold angle, not the vertex position: every mesh edge along the
+    band turns to f x its final heading, and the positions are the running
+    sum of the edges. So the fabric keeps its length on the way. (Straight
+    vertex paths squash a box pleat's return fold to nothing half-way.)
+    All pleats share one f, so they never overtake each other.
+  * Variation comes from the seed: uneven shrink of the fabric (the cloth's
+    Shrink vertex group), uneven bending and stretch stiffness, and small
+    differences in pleat depth.
+  * Before a settle the same modifier shows a preview: the header profile
+    extruded straight down. The cloth is off until Settle.
 """
 
 import math
+import random
 
 import bmesh
 import bpy
@@ -21,8 +30,20 @@ import numpy as np
 from . import profiles
 
 CLOTH = "Curtain Cloth"
-THICK = "Curtain Thickness"
-RAMP = 10  # frames for the prism -> flat rest morph
+GATHER = "Curtain Gather"
+OLD_THICK = "Curtain Thickness"     # Solidify that earlier versions added
+NODE_GROUP = "Curtain Gather"
+NODE_VERSION = 5
+
+GATHER_START = 2.0  # frame the header starts to gather
+STIFF_DEPTH = 0.10  # interlining of a stiffened header, below the top edge
+STIFF_FADE = 0.05   # and the length over which its stiffness fades out
+STIFF_NOISE = 1.0   # spread of bending / stretch stiffness around nominal
+AIR_GATHER = 1.0    # air damping while gathering; raised to c.damping afterwards
+AIR_RAMP = 20       # frames for that change
+
+ATTRS = ("cg_preview", "cg_t0", "cg_dur", "cg_row", "cg_pin", "cg_base",
+         "cg_head", "cg_len0", "cg_len1")
 
 
 # ----------------------------------------------------------------- params
@@ -31,122 +52,376 @@ def params(c):
     """CurtainSettings -> plain dict for profiles.header (cm for profile values)."""
     names = ("fullness", "spacing", "roundness", "header_depth", "gather", "allowance",
              "pinch_width", "fan_angle", "pinch_height", "cup_diameter", "face",
-             "fold_depth", "pole_diameter", "eyelet_diameter", "tab_width", "tab_length",
-             "ruffle")
+             "fold_depth", "pole_diameter", "eyelet_diameter", "eyelet_margin", "edge",
+             "tab_width", "tab_length", "ruffle")
     p = {n: getattr(c, n) * 100.0 for n in names if n not in ("fullness", "roundness", "fan_angle")}
     p.update(fullness=c.fullness, roundness=c.roundness, fan_angle=math.degrees(c.fan_angle),
-             type=c.type, width=c.width, res=c.resolution, seed=c.seed)
+             type=c.type, width=c.width, res=c.resolution, seed=c.seed,
+             irregularity=c.irregularity)
     return p
+
+
+def gather_end(c):
+    """Frame by which the header has finished gathering."""
+    return int(math.ceil(GATHER_START + c.gather_frames))
 
 
 # ------------------------------------------------------------------- rows
 
-def row_depths(sections, band, height, dz):
+def head_spacing(c):
+    return min(c.resolution, 0.015)
+
+
+def row_depths(sections, band, height, dz_head, dz):
     """Depths of the mesh rows. Every section depth and the band edge get a
-    row of their own; the gaps between are split evenly at <= dz."""
+    row of their own; rows are dz_head apart inside the band and grow to dz
+    below it."""
     keys = sorted({0.0, height} | {d for d, _ in sections if d < height} |
                   ({band} if band < height else set()))
     depths = [0.0]
     for a, b in zip(keys[:-1], keys[1:]):
-        n = max(1, math.ceil((b - a) / dz - 1e-6))
+        if b > band + 1e-9:
+            break
+        n = max(1, math.ceil((b - a) / dz_head - 1e-6))
         depths += [a + (b - a) * k / n for k in range(1, n + 1)]
+    d, step = depths[-1], dz_head
+    while d < height - 1e-9:
+        step = min(dz, step * 1.5)
+        d = min(height, d + step)
+        if height - d < 0.5 * dz:
+            d = height
+        depths.append(d)
     return depths
+
+
+def _row_places(hd, depths):
+    """For every row of the sheet: its y and z before it gathers, the direction
+    in which its folds swing (unit vectors) and how far, relative to the
+    header profile. Straight down, swinging in y, unless the top is bent into
+    a sleeve around the rod; the sleeve is straight along the rail, so the
+    sheet isn't stretched."""
+    d = np.array(depths)
+    n = len(d)
+    way, size = np.tile((0.0, 1.0, 0.0), (n, 1)), np.ones(n)
+    if not hd.wrap:
+        return np.zeros(n), -d, way, size
+    w = np.array(hd.wrap) * (-1.0, 1.0, 1.0, -1.0)      # Blender: -Y toward the room
+    s = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(w[:, :2], axis=0).T))))
+    y, z, dy, dz = (np.interp(d, s, w[:, k]) for k in range(4))
+    below = d > s[-1]
+    z[below] = w[-1, 1] - (d[below] - s[-1])
+    size = np.hypot(dy, dz)
+    bent = size > 1e-6
+    way[bent, 1], way[bent, 2] = dy[bent] / size[bent], dz[bent] / size[bent]
+    return y, z, way, size
+
+
+def _noise(rng, x, z, scales):
+    """Smooth noise in -1..1 from a few random sinusoids per (lx, lz, amp)."""
+    v = np.zeros_like(x)
+    tot = 0.0
+    for lx, lz, amp in scales:
+        for _ in range(3):
+            ax, az = rng.uniform(0.6, 1.4) / lx, rng.uniform(0.6, 1.4) / lz
+            p1, p2 = rng.uniform(0.0, 6.283), rng.uniform(0.0, 6.283)
+            v += amp * np.sin(6.283 * ax * x + p1) * np.sin(6.283 * az * z + p2)
+            tot += amp
+    return np.clip(v / (0.5 * tot), -1.0, 1.0)
 
 
 # ------------------------------------------------------------------- mesh
 
+def _mean_headings(pts, n):
+    """Mean heading (unwrapped, radians) of each of n equal arc-length pieces
+    of a fine polyline. Tells a +180 degree turn from a -180 degree one, which
+    the coarse mesh edges alone can't."""
+    d = np.diff(np.array(pts, dtype=float), axis=0)
+    ln = np.hypot(d[:, 0], d[:, 1])
+    keep = ln > 1e-9
+    d, ln = d[keep], ln[keep]
+    th = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+    cum = np.concatenate(([0.0], np.cumsum(ln)))
+    integral = np.concatenate(([0.0], np.cumsum(th * ln)))
+    grid = np.linspace(0.0, cum[-1], n + 1)
+    return np.diff(np.interp(grid, cum, integral)) / (cum[-1] / n)
+
+
 def build_mesh(c):
-    """Return (mesh, info). Mesh has UVs, the Flat key, Pin/Band groups set by caller."""
+    """Return (mesh, info). The mesh is the flat sheet with UVs and the gather
+    attributes; info carries the vertex groups for the caller."""
     hd = profiles.header(params(c))
     secs = hd.sections
     L = profiles.arclen(secs[0][1])
     nx = max(2, round(L / c.resolution))
-    ds = L / nx
-    res = [np.array(profiles.resample(p, nx)) for _, p in secs]
-    depths = row_depths(secs, hd.band, c.height, c.row_spacing)
-    nz = len(depths)
     ncol = nx + 1
+    s = np.linspace(0.0, L, ncol)
+    res = [np.array(profiles.resample(p, nx)) for _, p in secs]
+    dz_head = head_spacing(c)
+    # the fabric shrinks by unevenness / 2 on average: cut it that much longer
+    height = c.height * (1.0 + 0.5 * c.unevenness)
+    if hd.wrap:
+        # depth now runs along the fabric: around the sleeve, then down
+        height += hd.band + hd.wrap[-1][1]
+    depths = row_depths(secs, hd.band, height, dz_head, c.row_spacing)
+    nz = len(depths)
+    ry, rz, way, size = _row_places(hd, depths)
 
-    def section_at(d):
+    heads = [_mean_headings(p, nx) for _, p in secs]
+
+    def section_at(d, data):
+        """The profile points (data=res) or headings (data=heads) at depth d."""
         if len(secs) == 1 or d <= secs[0][0]:
-            return res[0]
-        for (d0, _), (d1, _), r0, r1 in zip(secs[:-1], secs[1:], res[:-1], res[1:]):
+            return data[0]
+        for (d0, _), (d1, _), r0, r1 in zip(secs[:-1], secs[1:], data[:-1], data[1:]):
             if d0 <= d <= d1:
-                t = (d - d0) / (d1 - d0)
-                return r0 + (r1 - r0) * t
-        return res[-1]
+                return r0 + (r1 - r0) * (d - d0) / (d1 - d0)
+        return data[-1]
 
-    # seeded imperfections along the profile normal, fading in below the header
-    import random
+    # Pleat units along the rail differ in depth only, never in timing. A
+    # vertex travels up to (L - width) / 2 along the rail, so even a small
+    # difference in progress between two pleats makes one overtake the other.
     rng = random.Random(c.seed)
-    # A displacement field over plan position (not along the fabric), so
-    # stacked layers (box pleats, pinches) move together and never cross.
-    waves = [[(rng.uniform(0.15, 0.4), rng.uniform(0.4, 1.2), rng.uniform(0, 6.28), rng.uniform(0, 6.28))
-              for _ in range(4)] for _ in range(2)]
-    s = np.arange(ncol) * ds
+    prof0 = res[0]
+    rep = hd.repeat if hd.repeat > 1e-4 else 0.1
+    # straight ends belong to the outer pleats, whose units start where the
+    # profile crosses the rail: a change of depth there makes no step
+    x0, x1 = hd.waves or (prof0[:, 0].min(), prof0[:, 0].max())
+    unit = np.floor((np.clip(prof0[:, 0], x0, x1) - x0) / rep + 1e-6).astype(int)
+    nunit = int(unit.max()) + 1
+    u_amp = np.array([1.0 + c.irregularity * rng.uniform(-1, 1) for _ in range(nunit)])
+    amp = u_amp[unit]
 
-    def field(w, x, d):
-        return sum(np.sin(x / lx * 6.28 + p1) * math.sin(d / lz * 6.28 + p2) for lx, lz, p1, p2 in w) / 2.0
-
-    co = np.zeros((nz, ncol, 3))
     flat = np.zeros((nz, ncol, 3))
+    preview = np.zeros((nz, ncol, 3))
     pin = np.zeros((nz, ncol), dtype=bool)
-    eps = 0.25 * min(c.row_spacing, 0.01)
+    # fold data of the band rows; edge i runs from vertex i to i + 1
+    head = np.zeros((nz, ncol))             # final heading of the edge
+    len0 = np.zeros((nz, ncol))             # its flat length
+    len1 = np.zeros((nz, ncol))             # its final length
+    base = np.zeros((nz, ncol, 3))          # final row centre x, first vertex y
+    eps = 0.25 * dz_head
     for j, d in enumerate(depths):
-        prof = section_at(d)
-        free = c.noise * min(1.0, max(0.0, (d - hd.band) / 0.3))
-        xy = prof.copy()
-        xy[:, 0] += 0.5 * free * field(waves[0], prof[:, 0], d)
-        xy[:, 1] += free * field(waves[1], prof[:, 0], d)
+        prof = section_at(d, res)
         # Blender: X along the rail, -Y toward the room, Z up; top edge at z = 0
-        co[j, :, 0] = xy[:, 0]
-        co[j, :, 1] = -xy[:, 1]
-        co[j, :, 2] = -d
         flat[j, :, 0] = s - L / 2.0
-        flat[j, :, 2] = -d
-        if d <= hd.band + eps:
-            if hd.pin[0] == "band":
-                pin[j, :] = True
-            else:
-                _, depth, xs, half = hd.pin
-                if d <= depth + eps:
-                    for x in xs:
-                        pin[j, :] |= np.abs(prof[:, 0] - x) <= half
+        flat[j, :, 1] = ry[j]
+        flat[j, :, 2] = rz[j]
+        tx, ty = prof[:, 0], -prof[:, 1] * amp * size[j]
+        preview[j, :, 0] = tx - flat[j, :, 0]
+        preview[j, :, 1:] = ty[:, None] * way[j, 1:]
+        if d > hd.band + eps:
+            continue
+        if hd.pin[0] == "band":
+            rowpin = np.ones(ncol, dtype=bool)
+        else:
+            _, pdepth, xs, half = hd.pin
+            rowpin = np.zeros(ncol, dtype=bool)
+            if d <= pdepth + eps:
+                for x in xs:
+                    rowpin |= np.abs(prof[:, 0] - x) <= half
+        pin[j] = rowpin
+        ex, ey = np.diff(tx), np.diff(ty)
+        h = np.arctan2(ey, ex)
+        want = -section_at(d, heads)        # minus: y is mirrored in ty
+        head[j, :-1] = h + 2 * np.pi * np.round((want - h) / (2 * np.pi))
+        len0[j, :-1] = L / nx
+        len1[j, :-1] = np.hypot(ex, ey)
+        base[j, :, 0] = 0.5 * (tx[0] + tx[-1])
+        base[j, :, 1] = ty[0]
 
-    co = co.reshape(-1, 3)
-    flat = flat.reshape(-1, 3)
-    pin = pin.reshape(-1)
-    n_sheet = len(co)
-    band_idx = np.nonzero(pin)[0]
-
-    # anchors: duplicates of the held vertices, joined by loose edges
-    anchors = co[band_idx]
-    verts = np.concatenate([co, anchors])
-    flat_all = np.concatenate([flat, anchors])
-    edges = [(int(k), n_sheet + i) for i, k in enumerate(band_idx)]
-
+    verts = flat.reshape(-1, 3)
     faces = []
     for j in range(nz - 1):
-        a = j * ncol
-        b = a + ncol
+        a, b = j * ncol, (j + 1) * ncol
         faces += [(a + i, b + i, b + i + 1, a + i + 1) for i in range(nx)]
 
     me = bpy.data.meshes.new("Curtain")
-    me.from_pydata(verts.tolist(), edges, faces)
+    me.from_pydata(verts.tolist(), [], faces)
     me.update()
     me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    for name, typ, data in (("cg_preview", "FLOAT_VECTOR", preview),
+                            ("cg_t0", "FLOAT", np.full((nz, ncol), GATHER_START)),
+                            ("cg_dur", "FLOAT", np.full((nz, ncol), float(c.gather_frames))),
+                            ("cg_row", "INT", np.repeat(np.arange(nz), ncol)),
+                            ("cg_pin", "FLOAT", pin.astype(float)),
+                            ("cg_base", "FLOAT_VECTOR", base),
+                            ("cg_head", "FLOAT", head),
+                            ("cg_way", "FLOAT_VECTOR", np.repeat(way, ncol, axis=0)),
+                            ("cg_len0", "FLOAT", len0),
+                            ("cg_len1", "FLOAT", len1)):
+        at = me.attributes.new(name, typ, "POINT")
+        at.data.foreach_set("vector" if typ == "FLOAT_VECTOR" else "value", data.ravel())
 
     uv_v = np.zeros((len(verts), 2))
-    uv_v[:n_sheet, 0] = np.tile(s, nz)
-    uv_v[:n_sheet, 1] = c.height - np.repeat(depths, ncol)
+    uv_v[:, 0] = np.tile(s, nz)
+    uv_v[:, 1] = height - np.repeat(depths, ncol)
     loop_v = np.zeros(len(me.loops), dtype=np.int64)
     me.loops.foreach_get("vertex_index", loop_v)
-    uv = me.uv_layers.new(name="UVMap")
-    uv.data.foreach_set("uv", uv_v[loop_v].ravel())
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv_v[loop_v].ravel())
 
-    info = dict(n_sheet=n_sheet, flat=flat_all, band=band_idx, nx=ncol, nz=nz,
-                fabric_width=L, notes=hd.notes, header=hd, verts=len(verts))
+    # fabric unevenness: weights 0..1, 0.5 = nominal
+    nrng = random.Random(c.seed * 7919 + 1)
+    X, Z = verts[:, 0], verts[:, 2]
+    groups = {"Pin": np.nonzero(pin.ravel())[0]}
+    weights = {}
+    for name, sc in (("Bend", [(0.25, 0.8, 1.0), (0.08, 0.3, 0.5)]),
+                     ("Stretch", [(0.3, 1.0, 1.0)]),
+                     ("Shrink", [(0.25, 0.8, 1.0)])):
+        weights[name] = np.round(0.5 + 0.5 * _noise(nrng, X, Z, sc), 2)
+
+    # The Bend weights span the fabric's own range, and up to the stiffened
+    # header if it is stiffer: full at the top, fading out below STIFF_DEPTH.
+    lo, hi = _bend_range(c)
+    if hi > lo:
+        own = weights["Bend"] * 1.6 * STIFF_NOISE * c.bending / (hi - lo)
+        if c.header_stiffness > c.bending:
+            fade = np.clip((STIFF_DEPTH + STIFF_FADE - np.repeat(depths, ncol)) / STIFF_FADE, 0.0, 1.0)
+            own = np.maximum(own, fade)
+        weights["Bend"] = own
+
+    info = dict(n_sheet=len(verts), nx=ncol, nz=nz, fabric_width=L, notes=hd.notes,
+                header=hd, verts=len(verts), groups=groups, weights=weights)
     return me, info
+
+
+def _add_groups(ob, info):
+    pin = ob.vertex_groups.new(name="Pin")
+    pin.add([int(i) for i in info["groups"]["Pin"]], 1.0, "REPLACE")
+    for name, w in info["weights"].items():
+        vg = ob.vertex_groups.new(name=name)
+        for val in np.unique(w):
+            idx = np.nonzero(w == val)[0]
+            vg.add([int(i) for i in idx], float(val), "REPLACE")
+
+
+# ------------------------------------------------------------ gather nodes
+
+def node_group():
+    """Geometry Nodes group shared by all curtains:
+    Preview on  -> position + cg_preview (header extruded straight down)
+    Preview off -> pinned vertices fold along their row, with
+        f    = smoothstep(frame; cg_t0, cg_t0 + cg_dur)
+        edge = mix(cg_len0, cg_len1, f) * (cos, sin)(f * cg_head)
+        x    = sum of the edges before the vertex - half the row's sum + f * cg_base.x
+        q    = sum of the edges before the vertex + f * cg_base.y
+        y, z = the row's own place + q * cg_way
+    (cg_way is the y axis, except in a sleeve around a rod)"""
+    ng = bpy.data.node_groups.get(NODE_GROUP)
+    if ng and ng.get("cg_version") == NODE_VERSION:
+        return ng
+    if ng:
+        ng.name = NODE_GROUP + " (old)"
+    ng = bpy.data.node_groups.new(NODE_GROUP, "GeometryNodeTree")
+    ng["cg_version"] = NODE_VERSION
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    sk = ng.interface.new_socket("Preview", in_out="INPUT", socket_type="NodeSocketBool")
+    sk.default_value = True
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    N, Lk = ng.nodes, ng.links
+
+    def node(kind, x, y, **props):
+        n = N.new(kind)
+        n.location = (x, y)
+        for k, v in props.items():
+            setattr(n, k, v)
+        return n
+
+    def feed(socket, v):
+        if isinstance(v, bpy.types.NodeSocket):
+            Lk.new(v, socket)
+        else:
+            socket.default_value = v
+
+    def attr(name, typ, x, y):
+        n = node("GeometryNodeInputNamedAttribute", x, y, data_type=typ)
+        n.inputs["Name"].default_value = name
+        return n.outputs["Attribute"]
+
+    def math_(op, x, y, *args):
+        n = node("ShaderNodeMath", x, y, operation=op)
+        for sock, v in zip(n.inputs, args):
+            feed(sock, v)
+        return n.outputs[0]
+
+    def vec(op, x, y, *args):
+        n = node("ShaderNodeVectorMath", x, y, operation=op)
+        for sock, v in zip(n.inputs, args):
+            feed(sock, v)
+        return n.outputs["Vector"]
+
+    def scale(x, y, v, factor):
+        n = node("ShaderNodeVectorMath", x, y, operation="SCALE")
+        feed(n.inputs[0], v)
+        feed(n.inputs["Scale"], factor)
+        return n.outputs["Vector"]
+
+    gi, go = node("NodeGroupInput", 900, 300), node("NodeGroupOutput", 1500, 200)
+
+    # progress f
+    t0 = attr("cg_t0", "FLOAT", -1300, 200)
+    t1 = math_("ADD", -1100, 100, t0, attr("cg_dur", "FLOAT", -1300, 50))
+    mr = node("ShaderNodeMapRange", -900, 250, data_type="FLOAT",
+              interpolation_type="SMOOTHSTEP", clamp=True)
+    feed(mr.inputs["Value"], node("GeometryNodeInputSceneTime", -1300, 350).outputs["Frame"])
+    feed(mr.inputs["From Min"], t0)
+    feed(mr.inputs["From Max"], t1)
+    f = mr.outputs["Result"]
+
+    # the edge after each vertex, turned to f x its final heading
+    ang = math_("MULTIPLY", -650, 50, attr("cg_head", "FLOAT", -900, -50), f)
+    l0 = attr("cg_len0", "FLOAT", -900, -200)
+    l1 = attr("cg_len1", "FLOAT", -900, -350)
+    ln = math_("ADD", -450, -200, l0,
+               math_("MULTIPLY", -600, -300, math_("SUBTRACT", -750, -300, l1, l0), f))
+    xy = node("ShaderNodeCombineXYZ", -300, 100)
+    feed(xy.inputs["X"], math_("COSINE", -450, 100, ang))
+    feed(xy.inputs["Y"], math_("SINE", -450, -50, ang))
+    edge = scale(-100, 50, xy.outputs["Vector"], ln)
+
+    # running sum along the row, centred on the rail
+    acc = node("GeometryNodeAccumulateField", 80, 50, data_type="FLOAT_VECTOR", domain="POINT")
+    feed(acc.inputs[0], edge)
+    feed(acc.inputs[1], attr("cg_row", "INT", -100, -150))
+    half = vec("MULTIPLY", 280, -50, acc.outputs["Total"], (0.5, 0.0, 0.0))
+    pos = vec("SUBTRACT", 450, 50, acc.outputs["Trailing"], half)
+    pos = vec("ADD", 600, 50, pos,
+              scale(450, -150, attr("cg_base", "FLOAT_VECTOR", 280, -250), f))
+
+    # the folds swing along the row's own direction instead of y
+    part = node("ShaderNodeSeparateXYZ", 750, 250)
+    feed(part.inputs[0], pos)
+    along = node("ShaderNodeCombineXYZ", 900, 250)
+    feed(along.inputs["X"], part.outputs["X"])
+    pos = vec("ADD", 1050, 250, along.outputs["Vector"],
+              scale(900, 400, attr("cg_way", "FLOAT_VECTOR", 750, 450), part.outputs["Y"]))
+
+    # offset from the place in the sheet, in x and along the swing, for pinned vertices only
+    flat = vec("MULTIPLY", 600, -150, node("GeometryNodeInputPosition", 450, -300).outputs[0],
+               (1.0, 0.0, 0.0))
+    off = scale(900, 50, vec("SUBTRACT", 750, 50, pos, flat),
+                attr("cg_pin", "FLOAT", 750, -150))
+
+    sw = node("GeometryNodeSwitch", 1100, 100, input_type="VECTOR")
+    feed(sw.inputs["Switch"], gi.outputs["Preview"])
+    feed(sw.inputs["False"], off)
+    feed(sw.inputs["True"], attr("cg_preview", "FLOAT_VECTOR", 900, -150))
+    sp = node("GeometryNodeSetPosition", 1300, 200)
+    feed(sp.inputs["Geometry"], gi.outputs["Geometry"])
+    feed(sp.inputs["Offset"], sw.outputs["Output"])
+    feed(go.inputs["Geometry"], sp.outputs["Geometry"])
+    return ng
+
+
+def _set_preview(ob, on):
+    mod = ob.modifiers.get(GATHER)
+    if mod:
+        key = mod.node_group.interface.items_tree["Preview"].identifier
+        props = getattr(mod, "properties", None)       # Blender 5.2+
+        if props is not None and hasattr(props, "inputs"):
+            getattr(props.inputs, key).value = bool(on)
+        else:                                          # Blender 5.0-5.1
+            mod[key] = bool(on)
+        ob.update_tag()
 
 
 # ---------------------------------------------------------------- helpers
@@ -190,24 +465,28 @@ def build_helpers(ob, c, hd):
             _helper(ob, ob.name + "_Rod", bm)
         elif h[0] == "RINGS":
             _, z, r, xs = h
+            wire = profiles.RING_WIRE / 100.0
             bm = bmesh.new()
             for x in xs:
                 # ring in the fabric plane at the crossing point
                 k = min(range(len(secs0)), key=lambda i: abs(secs0[i][0] - x) + abs(secs0[i][1]))
                 a, b = secs0[max(k - 1, 0)], secs0[min(k + 1, len(secs0) - 1)]
                 ang = math.atan2(-(b[1] - a[1]), b[0] - a[0])
-                _torus(bm, (x, 0.0, z), r + 0.004, 0.004, ang)
+                _torus(bm, (x, 0.0, z), r + wire, wire, ang)
             _helper(ob, ob.name + "_Rings", bm)
         elif h[0] == "TABS":
             _, zc, pr, tw, xs = h
             bm = bmesh.new()
             ro = pr + 0.003
+            # from the seam on the fabric's top edge, straight to the pole,
+            # around it and back to the same seam
+            n, low = 16, math.asin(min(1.0, ro / zc))
+            path = [(0.0, 0.0)]
+            for i in range(n + 1):
+                a = -low + (math.pi + 2.0 * low) * i / n
+                path.append((-ro * math.cos(a), zc + ro * math.sin(a)))
+            path.append((0.0, 0.0))
             for x in xs:
-                n = 16
-                path = ([(0.0, 0.0)] +
-                        [(-ro * math.cos(math.pi * i / n), zc + ro * math.sin(math.pi * i / n))
-                         for i in range(n + 1)])
-                path.append((0.0, 0.0))
                 prev = None
                 for y, z in path:
                     v0 = bm.verts.new((x - tw / 2, y, z))
@@ -242,83 +521,121 @@ def _torus(bm, centre, R, r, ang, seg=24, sides=8):
     for i in range(seg):
         for k in range(sides):
             a, b = rings[i], rings[(i + 1) % seg]
-            bm.faces.new((a[k], b[k], b[(k + 1) % sides], a[(k + 1) % sides]))
+            bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
 
 
 # ------------------------------------------------------------ cloth setup
 
+def _bend_range(c):
+    """Bending stiffness at weight 0 and 1 of the Bend group."""
+    lo, hi = c.bending * (1 - 0.8 * STIFF_NOISE), c.bending * (1 + 0.8 * STIFF_NOISE)
+    return lo, max(hi, c.header_stiffness)
+
+
 def _self_distance(c):
-    return max(0.0008, min(0.003, 0.25 * c.resolution))
+    return max(0.0015, min(0.004, 0.2 * c.resolution))
 
 
 def setup_cloth(ob, c):
     mod = ob.modifiers.get(CLOTH) or ob.modifiers.new(CLOTH, "CLOTH")
     s = mod.settings
+    k = STIFF_NOISE
     s.quality = c.quality
     s.mass = c.mass
-    s.air_damping = 1.0
+    s.air_damping = AIR_GATHER
     s.bending_model = "ANGULAR"
-    s.tension_stiffness = s.compression_stiffness = s.shear_stiffness = c.tension
-    s.bending_stiffness = c.bending
+    s.tension_stiffness = s.compression_stiffness = s.shear_stiffness = c.tension * (1 - 0.5 * k)
+    s.tension_stiffness_max = s.compression_stiffness_max = c.tension * (1 + 0.5 * k)
+    s.shear_stiffness_max = c.tension * (1 + 0.5 * k)
+    s.vertex_group_structural_stiffness = "Stretch"
+    s.vertex_group_shear_stiffness = "Stretch"
+    s.bending_stiffness, s.bending_stiffness_max = _bend_range(c)
+    s.vertex_group_bending = "Bend"
     s.vertex_group_mass = "Pin"
     s.pin_stiffness = 1.0
-    s.use_dynamic_mesh = True
-    s.use_sewing_springs = True
-    s.sewing_force_max = 0.0
+    s.vertex_group_shrink = "Shrink"
+    s.shrink_min = 0.0
+    s.shrink_max = c.unevenness
+    s.use_dynamic_mesh = False
+    s.use_sewing_springs = False
     col = mod.collision_settings
     col.collision_quality = 2
     col.distance_min = 0.005
     col.use_self_collision = c.self_collision
     col.self_distance_min = _self_distance(c)
-    col.vertex_group_self_collisions = "Band"
     mod.point_cache.frame_start = 1
     mod.point_cache.frame_end = c.frames
     return mod
 
 
-# ------------------------------------------------------------- (re)build
+# ------------------------------------------------------- air damping keys
 
-def _remove_mesh(me):
-    """Remove a mesh and the shape-key animation that only it used."""
-    key = me.shape_keys
-    act = key.animation_data.action if key and key.animation_data else None
-    bpy.data.meshes.remove(me)
-    if act and act.users == 0:
+def _clear_keys(ob):
+    """Remove the air damping keys this add-on made (and the action if it is
+    left empty and only ours)."""
+    ad = ob.animation_data
+    if not ad or not ad.action:
+        return
+    act = ad.action
+    try:
+        from bpy_extras import anim_utils
+        bag = anim_utils.action_get_channelbag_for_slot(act, ad.action_slot)
+        curves = bag.fcurves if bag else None
+    except (ImportError, AttributeError):
+        bag, curves = None, getattr(act, "fcurves", None)
+    if curves is None:
+        return
+    for fc in [fc for fc in curves if fc.data_path.startswith(f'modifiers["{CLOTH}"]')]:
+        curves.remove(fc)
+    if len(curves) == 0 and act.get("curtain_generator") and act.users <= 1:
+        ad.action = None
         bpy.data.actions.remove(act)
 
 
+def _key_damping(ob, c):
+    _clear_keys(ob)
+    had_action = bool(ob.animation_data and ob.animation_data.action)
+    s = ob.modifiers[CLOTH].settings
+    end = gather_end(c)
+    s.air_damping = AIR_GATHER
+    s.keyframe_insert("air_damping", frame=end)
+    s.air_damping = c.damping
+    s.keyframe_insert("air_damping", frame=end + AIR_RAMP)
+    if not had_action:
+        ob.animation_data.action["curtain_generator"] = True
+
+
+# ------------------------------------------------------------- (re)build
+
 def rebuild(ob):
-    """Replace the object's mesh by a fresh prism with the cloth set up."""
+    """Replace the object's mesh by a fresh flat sheet, showing the preview."""
     c = ob.curtain
     me, info = build_mesh(c)
     old = ob.data
-    for m in [m for m in ob.modifiers if m.name in (CLOTH, THICK)]:
+    for m in [m for m in ob.modifiers if m.name in (CLOTH, GATHER, OLD_THICK)]:
         ob.modifiers.remove(m)
+    _clear_keys(ob)
     ob.vertex_groups.clear()
     ob.data = me
     if old and old.users == 0:
-        _remove_mesh(old)
+        bpy.data.meshes.remove(old)
+    _add_groups(ob, info)
 
-    ob.shape_key_add(name="Basis", from_mix=False)
-    kb = ob.shape_key_add(name="Flat", from_mix=False)
-    kb.data.foreach_set("co", info["flat"].ravel())
-    kb.value = 0.0                       # new keys default to 1.0 in Blender 5.x
-
-    n_sheet = info["n_sheet"]
-    pin = ob.vertex_groups.new(name="Pin")
-    pin.add(list(range(n_sheet, info["verts"])), 1.0, "REPLACE")
-    band = ob.vertex_groups.new(name="Band")
-    band.add([int(k) for k in info["band"]] + list(range(n_sheet, info["verts"])), 1.0, "REPLACE")
-
+    gm = ob.modifiers.new(GATHER, "NODES")
+    gm.node_group = node_group()
+    ob.modifiers.move(len(ob.modifiers) - 1, 0)
     mod = setup_cloth(ob, c)
-    # Until a settle starts, show the prism as it is: the cloth stays off and
-    # the Flat key unanimated, so scrubbing the timeline changes nothing.
+    # ahead of the user's own modifiers (Solidify...): simulate the bare sheet
+    ob.modifiers.move(len(ob.modifiers) - 1, 1)
+    # Until a settle starts, show the preview as it is: the cloth stays off,
+    # so scrubbing the timeline changes nothing.
     mod.show_viewport = mod.show_render = False
+    _set_preview(ob, True)
     build_helpers(ob, c, info["header"])
 
     c.state = "PRISM"
-    c.n_sheet = n_sheet
-    c.vert_count = n_sheet
+    c.n_sheet = info["n_sheet"]
+    c.vert_count = info["verts"]
     c.fabric_width = info["fabric_width"]
     c.notes = " | ".join(info["notes"])
     return info
@@ -327,42 +644,37 @@ def rebuild(ob):
 # ----------------------------------------------------------------- settle
 
 def prepare_settle(ob):
-    """Animate the prism -> flat rest morph and switch the cloth on."""
-    kb = ob.data.shape_keys.key_blocks["Flat"]
-    kb.value = 0.0
-    kb.keyframe_insert("value", frame=1)
-    kb.value = 1.0
-    kb.keyframe_insert("value", frame=1 + RAMP)
+    """Switch from the preview to the gather and turn the cloth on."""
+    c = ob.curtain
+    _set_preview(ob, False)
+    _key_damping(ob, c)
     mod = ob.modifiers[CLOTH]
     mod.show_viewport = mod.show_render = True
-    mod.point_cache.frame_end = ob.curtain.frames
+    mod.point_cache.frame_end = c.frames
 
 
 def finish(ob):
     """Replace the cloth object by its current evaluated (settled) shape."""
     c = ob.curtain
+    # the user's own modifiers stay on the object: keep them out of the mesh
+    shown = [m for m in ob.modifiers if m.name not in (CLOTH, GATHER) and m.show_viewport]
+    for m in shown:
+        m.show_viewport = False
     dg = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    n_sheet = c.n_sheet
-    if len(me.vertices) > n_sheet:
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bm.verts.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index >= n_sheet], context="VERTS")
-        bm.to_mesh(me)
-        bm.free()
+    for m in shown:
+        m.show_viewport = True
+    for name in ATTRS:
+        at = me.attributes.get(name)
+        if at:
+            me.attributes.remove(at)
     me.name = ob.name
     old = ob.data
-    for m in [m for m in ob.modifiers if m.name in (CLOTH, THICK)]:
+    for m in [m for m in ob.modifiers if m.name in (CLOTH, GATHER)]:
         ob.modifiers.remove(m)
+    _clear_keys(ob)
     ob.data = me
     ob.vertex_groups.clear()             # group names live on the mesh
     if old.users == 0:
-        _remove_mesh(old)
-    if c.thickness > 0:
-        sol = ob.modifiers.new(THICK, "SOLIDIFY")
-        sol.thickness = c.thickness
-        sol.offset = 0.0
-        sol.use_even_offset = False      # even thickness spikes at 180° folds
-        sol.use_quality_normals = True
+        bpy.data.meshes.remove(old)
     c.state = "SETTLED"

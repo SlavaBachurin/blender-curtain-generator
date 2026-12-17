@@ -75,16 +75,53 @@ def jitter(rng, n, base, spread):
 # ------------------------------------------------------- wave-like profiles
 
 
+def with_tails(pts, edge, depth, samples=12):
+    """Straight fabric ends past the first and the last attachment point: each
+    runs from there back to the wall side of the waves, `edge` further out."""
+    x0, x1 = pts[0][0], pts[-1][0]
+    line = [(edge * j / samples, -depth * j / samples) for j in range(samples, 0, -1)]
+    return ([(x0 - dx, y) for dx, y in line] + pts +
+            [(x1 + dx, y) for dx, y in reversed(line)])
+
+
 def wave_profile(key, name, half_spacing, n_half, fullness, exponent, rail,
-                 pole_d=0.0, attach_label="carrier", note=""):
+                 pole_d=0.0, attach_label="carrier", edge=0.0, note=""):
     spacings = [half_spacing] * n_half
-    f = lambda a: arclen(alternating_waves(spacings, [a] * n_half, exponent)[0]) / (half_spacing * n_half)
-    amp = solve(f, fullness, 0.01, 40.0)
-    pts, span = alternating_waves(spacings, [amp] * n_half, exponent)
+    span = half_spacing * n_half + 2.0 * edge
+
+    def make(a):
+        pts, _ = alternating_waves(spacings, [a] * n_half, exponent)
+        return with_tails(pts, edge, a) if edge > 0 else pts
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.01, 40.0)
+    pts = make(amp)
     attach = [(i * half_spacing, 0.0) for i in range(n_half + 1)]
     return dict(key=key, name=name, rail=rail, pole_d=pole_d, pts=pts,
                 attach=attach, attach_label=attach_label,
                 repeat=2 * half_spacing, span=span,
+                fullness=arclen(pts) / span, note=note)
+
+
+def tab_profile(key, name, spacing, tab, n_half, fullness, pole_d, samples=24, note=""):
+    """The fabric runs flat along the pole under each tab and swings to the
+    room side and the wall side in turn between the tabs. The outer tabs end
+    flush with the side edges."""
+    span = spacing * n_half + tab
+    gap = spacing - tab
+
+    def make(a):
+        pts = [(0.0, 0.0)]
+        for i in range(n_half):
+            x, side = i * spacing + tab, (a if i % 2 == 0 else -a)
+            pts += [(x + gap * j / samples, side * math.sin(math.pi * j / samples) ** 2)
+                    for j in range(samples + 1)]
+        return pts + [(span, 0.0)]
+
+    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.0, 40.0)
+    pts = make(amp)
+    return dict(key=key, name=name, rail="pole", pole_d=pole_d, pts=pts, tab=tab,
+                attach=[(tab / 2.0 + i * spacing, 0.0) for i in range(n_half + 1)],
+                attach_label="tab", repeat=2 * spacing, span=span,
                 fullness=arclen(pts) / span, note=note)
 
 
@@ -93,7 +130,8 @@ def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
                      period_spread=0.3, amp_spread=0.35, note=""):
     """Irregular small gathers (pencil, rod pocket). Seeded, so repeatable."""
     rng = random.Random(seed)
-    n = max(2, round(span_target / half_period))
+    # odd, so the first and last gathers lie on the same (room) side
+    n = max(3, 2 * round((span_target / half_period - 1.0) / 2.0) + 1)
     spacings = jitter(rng, n, half_period, period_spread)
     rel_amps = jitter(rng, n, 1.0, amp_spread)
     span = sum(spacings)
@@ -110,6 +148,78 @@ def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
                 attach=attach, attach_label=attach_label,
                 repeat=hook_every or span, span=span,
                 fullness=arclen(pts) / span, note=note)
+
+
+def rod_pocket(p, ruffle=0.0):
+    """Turn a gathered profile into a sleeve hanging on the pole: the front and
+    the back layer at the height of the pole, and the cross-section."""
+    wave = p["pts"]
+    swing = max(abs(y) for _, y in wave)
+    path, z_rod = sleeve(p["pole_d"] / 2.0, swing, ruffle)
+
+    def layer(side):
+        """The outermost fabric on one side, exactly at the pole's centre."""
+        out = []
+        for x, w in wave:
+            at = [(y + w * dy, z + w * dz - z_rod) for y, z, dy, dz in path]
+            cuts = [a[0] + (b[0] - a[0]) * a[1] / (a[1] - b[1])
+                    for a, b in zip(at[:-1], at[1:]) if a[1] * b[1] <= 0.0 and a[1] != b[1]]
+            out.append((x, side * max(side * y for y in cuts)))
+        return out
+
+    p.update(pts=layer(1), back=layer(-1), section=path, swing=swing, rod_z=z_rod,
+             level="the pole")
+    return p
+
+
+def _taut(rho, start, seam, side, n=24):
+    """Fabric pulled taut from `start` over a circle of radius rho round the
+    origin down to `seam`, on the room side (side = 1) or the wall side (-1).
+    start None = the top of the circle. Always the same number of points."""
+    def touch(p, turn):     # angle where the line from p touches the circle
+        return (math.atan2(p[1], side * p[0]) +
+                turn * math.acos(min(1.0, rho / math.hypot(*p))))
+    t0 = math.pi / 2 if start is None else touch(start, -1.0)
+    t1 = touch(seam, 1.0)
+    arc = [(side * rho * math.cos(t0 + (t1 - t0) * i / n), rho * math.sin(t0 + (t1 - t0) * i / n))
+           for i in range(n + 1)]
+    return ([start] if start else []) + arc + [seam]
+
+
+def sleeve(pole_r, swing, ruffle, clear=0.15, gap=0.15, top=0.3):
+    """Cross-section of a rod pocket that hangs on its rod. Returns
+    (path, height of the rod's centre). The path runs from the seam under the
+    rod up the back, over the rod and down the front to the same seam; the
+    top is at z = 0. Its points are (y, z, dy, dz): where the gathers swing by
+    q (-swing..swing, + to the room), the fabric is at (y + q dy, z + q dz).
+
+    Both extremes are fabric pulled taut by the curtain's weight, from the
+    top of the rod to the seam. The valleys (q = -swing) lie on the rod, the
+    ridges (q = swing) stand off it, only `top` of the full swing where the
+    weight presses them down. Below the seam the fabric swings in full. A
+    ruffle stands on a second seam, just above the rod."""
+    R = pole_r + clear
+    rise = 2.0 * top * swing                    # ridges above valleys, on the rod
+    low = -max(R + rise + 1.0, R + 1.2 * swing)
+    high = R + rise + 0.3
+
+    def half(q, side):
+        rho = R + (rise if q > 0 else 0.0)
+        g = side * gap
+        if ruffle <= 0.0:
+            return _taut(rho, None, (q + g, low), side)
+        return ([(0.8 * q, high + ruffle + gap), (0.8 * q + g, high + ruffle)] +
+                _taut(rho, (top * q + g, high), (q + g, low), side))
+
+    def loop(q):
+        return half(q, -1.0)[:0:-1] + half(q, 1.0)
+
+    valley, ridge = loop(-swing), loop(swing)
+    z0 = max(z for _, z in ridge)
+    path = [((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 - z0,
+             (b[0] - a[0]) / (2.0 * swing), (b[1] - a[1]) / (2.0 * swing))
+            for a, b in zip(valley, ridge)]
+    return path, -z0
 
 
 # ------------------------------------------------------ pinch-type profiles
@@ -213,7 +323,7 @@ def box_profile(key, name, face, fold_depth, n_box=3, gap=0.35, inverted=False,
 def build_profiles():
     P = []
     P.append(wave_profile(
-        "01_wave", "Wave / Ripplefold", half_spacing=6.0, n_half=6,
+        "01_wave", "Wave / Ripplefold", half_spacing=6.0, n_half=7,
         fullness=2.0, exponent=0.75, rail="track",
         note="Carriers alternate the fabric to the room side and the wall side."))
     P.append(gathered_profile(
@@ -249,19 +359,18 @@ def build_profiles():
         "08_inverted_box", "Inverted box pleat", face=10.0, fold_depth=4.0,
         inverted=True))
     P.append(wave_profile(
-        "09_eyelet", "Eyelet / Grommet", half_spacing=9.0, n_half=4,
+        "09_eyelet", "Eyelet / Grommet", half_spacing=9.0, n_half=5,
         fullness=1.9, exponent=0.75, rail="pole", pole_d=2.8,
-        attach_label="eyelet",
+        attach_label="eyelet", edge=3.0,
         note="Fabric passes through the rings, alternately in front of and behind the pole."))
-    P.append(wave_profile(
-        "10_tab_top", "Tab top", half_spacing=12.0, n_half=4, fullness=1.35,
-        exponent=1.0, rail="pole", pole_d=2.5, attach_label="tab",
-        note="Low fullness, soft shallow waves between fabric tabs."))
-    P.append(gathered_profile(
+    P.append(tab_profile(
+        "10_tab_top", "Tab top", spacing=12.0, tab=4.0, n_half=5, fullness=1.35, pole_d=2.5,
+        note="Flat along the pole under each tab, soft waves between the tabs."))
+    P.append(rod_pocket(gathered_profile(
         "11_rod_pocket", "Rod pocket", half_period=1.3, span_target=24.0,
         fullness=2.6, seed=11, rail="pole", pole_d=1.6,
         attach_label="", period_spread=0.45, amp_spread=0.5,
-        note="Sleeve bunched on the rod; drawn as a single layer."))
+        note="Sleeve bunched on the rod, which runs between the front and the back layer.")))
     return P
 
 
@@ -278,7 +387,7 @@ def render(p):
     """Return (svg_fragment, width_mm, height_mm). 1 user unit = 1 mm."""
     S = 10.0  # cm -> mm
     xs = [x for x, _ in p["pts"]]
-    ys = [y for _, y in p["pts"]]
+    ys = [y for _, y in p["pts"] + p.get("back", [])]
     r = p["pole_d"] / 2.0
     ymin = min(min(ys), -r)
     ymax = max(max(ys), r)
@@ -286,7 +395,13 @@ def render(p):
     ox = left - min(xs) * S
     oy = top - ymin * S
     W = (max(xs) - min(xs)) * S + left + 40.0
+    if "section" in p:
+        reach = max(abs(y) + abs(p["swing"] * dy) for y, _, dy, _ in p["section"]) * S
+        sx = W + max(reach, 20.0)                  # the pole in the side view
+        W = sx + max(reach, 20.0) + 10.0
     H = (ymax - ymin) * S + top + 24.0
+    if "section" in p:
+        H = max(H, top + 8.0 + (2.0 - p["section"][-1][1]) * S + 8.0)
     X = lambda x: ox + x * S
     Y = lambda y: oy + y * S
     out = []
@@ -318,14 +433,36 @@ def render(p):
     d = " ".join(f"{fmt(X(x))},{fmt(Y(y))}" for x, y in p["pts"])
     a(f'<polyline id="fabric" points="{d}" fill="none" stroke="{INK}" '
       f'stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/>')
+    if "back" in p:
+        d = " ".join(f"{fmt(X(x))},{fmt(Y(y))}" for x, y in p["back"])
+        a(f'<polyline id="fabric_back" points="{d}" fill="none" stroke="{INK}" '
+          f'stroke-width="0.7" stroke-linejoin="round" stroke-linecap="round"/>')
+    if "section" in p:
+        # side view: the sleeve at a ridge and at a valley of the gathers (thin)
+        # and half-way; the room is on the right
+        sy = top + 8.0
+        a(f'<text x="{fmt(sx)}" y="{fmt(top - 4)}" text-anchor="middle" font-family="Segoe UI, Arial, '
+          f'sans-serif" font-size="2.8" fill="{GREY}">Side view (wall left, room right)</text>')
+        a(f'<circle cx="{fmt(sx)}" cy="{fmt(sy - p["rod_z"] * S)}" r="{fmt(r * S)}" fill="#e8eaed" '
+          f'stroke="{RAIL}" stroke-width="0.4"/>')
+        for q, width in ((-p["swing"], 0.25), (0.0, 0.7), (p["swing"], 0.25)):
+            line = [(y + q * dy, z + q * dz) for y, z, dy, dz in p["section"]]
+            line.append((line[-1][0], line[-1][1] - 2.0))
+            d = " ".join(f"{fmt(sx + y * S)},{fmt(sy - z * S)}" for y, z in line)
+            a(f'<polyline points="{d}" fill="none" stroke="{INK}" stroke-width="{width}" '
+              f'stroke-linejoin="round" stroke-linecap="round"/>')
     # attachments
     a('<g id="attachments">')
     for x, y in p["attach"]:
+        if "tab" in p:
+            a(f'<line x1="{fmt(X(x - p["tab"] / 2))}" y1="{fmt(Y(y))}" x2="{fmt(X(x + p["tab"] / 2))}" '
+              f'y2="{fmt(Y(y))}" stroke="{ACCENT}" stroke-width="1.2"/>')
         a(f'<circle cx="{fmt(X(x))}" cy="{fmt(Y(y))}" r="0.9" fill="{ACCENT}"/>')
     a("</g>")
     # repeat dimension
     dy = Y(ymax) + 7.0
-    rx0, rx1 = X(min(xs)), X(min(xs) + p["repeat"])
+    start = p["attach"][0][0] if p["key"] in ("09_eyelet", "10_tab_top") else min(xs)
+    rx0, rx1 = X(start), X(start + p["repeat"])
     a(f'<path d="M{fmt(rx0)},{fmt(dy)} H{fmt(rx1)} M{fmt(rx0)},{fmt(dy - 1.5)} v3 '
       f'M{fmt(rx1)},{fmt(dy - 1.5)} v3" stroke="#202124" stroke-width="0.3" fill="none"/>')
     a(f'<text x="{fmt((rx0 + rx1) / 2)}" y="{fmt(dy - 1.2)}" text-anchor="middle" '
@@ -387,6 +524,8 @@ def main():
                                "fullness", "attach", "pts")} for p in profiles]
     for d, p in zip(data, profiles):
         d["below_top"] = p.get("below_top", 0.0)
+        if "section" in p:      # (y, z, dy, dz), see sleeve()
+            d.update(pts_back=p["back"], section=p["section"], swing=p["swing"], rod_z=p["rod_z"])
     # fanned and closed pinch profiles must correspond vertex by vertex
     by_key = {p["key"]: p for p in profiles}
     for fan, closed in (("04_pinch_double", "04b_pinch_double_closed"),

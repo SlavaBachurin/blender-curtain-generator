@@ -1,7 +1,7 @@
-schema_version = "1.0.0"
+schema_version = "2.0.0"
 
 id = "curtain_generator"
-version = "1.0.0"
+version = "2.2.0"
 name = "Curtain Generator"
 tagline = "Pleated curtains for ArchViz, settled with cloth simulation"
 maintainer = "SlavaBachurin"

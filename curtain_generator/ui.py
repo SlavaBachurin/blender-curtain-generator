@@ -2,6 +2,7 @@
 
 import bpy
 
+from .ops import settling
 from .props import FIELDS
 
 
@@ -30,12 +31,18 @@ class CURTAIN_PT_main(bpy.types.Panel):
         box.label(text="Heading")
         col = box.column(align=True)
         for name, label in FIELDS[c.type]:
+            if name == "seed":
+                continue
             col.prop(c, name, text=label) if label else col.prop(c, name)
-        box.prop(c, "noise")
-        if c.type not in ("PENCIL", "ROD_POCKET"):
-            box.prop(c, "seed")
         if c.type in ("EYELET", "TAB_TOP", "ROD_POCKET"):
             box.prop(c, "add_hardware")
+
+        box = lay.box()
+        box.label(text="Variation")
+        col = box.column(align=True)
+        col.prop(c, "seed")
+        col.prop(c, "unevenness")
+        col.prop(c, "irregularity")
 
         box = lay.box()
         box.label(text="Mesh")
@@ -50,18 +57,24 @@ class CURTAIN_PT_main(bpy.types.Panel):
         box.label(text="Simulation")
         col = box.column(align=True)
         col.prop(c, "frames")
+        col.prop(c, "gather_frames")
+        col.prop(c, "damping")
         col.prop(c, "quality")
         col = box.column(align=True)
         col.prop(c, "mass")
         col.prop(c, "bending")
+        col.prop(c, "header_stiffness")
         col.prop(c, "tension")
         box.prop(c, "self_collision")
 
-        lay.prop(c, "thickness")
         lay.prop(c, "auto_update")
 
         if tuple(round(s, 4) for s in ob.scale) != (1.0, 1.0, 1.0):
             lay.label(text="Apply the object scale: sizes are real-world", icon="ERROR")
+        if settling["on"]:
+            lay.label(text="Paused: choose in the 3D view" if settling["paused"]
+                      else "Simulating: press Esc to stop", icon="INFO")
+            return
         col = lay.column(align=True)
         col.scale_y = 1.4
         if c.state == "SETTLED":
@@ -70,7 +83,7 @@ class CURTAIN_PT_main(bpy.types.Panel):
         col.operator("object.curtain_settle", text="Settle" if c.state == "PRISM" else "Settle Again",
                      icon="PLAY")
         row = lay.row(align=True)
-        row.operator("object.curtain_rebuild", text="Start Shape", icon="FILE_REFRESH")
+        row.operator("object.curtain_rebuild", text="Preview", icon="FILE_REFRESH")
         row.operator("object.curtain_reset_type", text="Type Defaults", icon="LOOP_BACK")
 
 

@@ -13,6 +13,9 @@ Method: gather a flat sheet (see the project README for why).
     sum of the edges. So the fabric keeps its length on the way. (Straight
     vertex paths squash a box pleat's return fold to nothing half-way.)
     All pleats share one f, so they never overtake each other.
+  * An open curtain is gathered closed first, then pushed together: the same
+    modifier turns every edge on from its closed to its open heading
+    (opened.py). One side edge stays where it is, or the middle does.
   * Variation comes from the seed: uneven shrink of the fabric (the cloth's
     Shrink vertex group), uneven bending and stretch stiffness, and small
     differences in pleat depth.
@@ -33,7 +36,7 @@ CLOTH = "Curtain Cloth"
 GATHER = "Curtain Gather"
 OLD_THICK = "Curtain Thickness"     # Solidify that earlier versions added
 NODE_GROUP = "Curtain Gather"
-NODE_VERSION = 5
+NODE_VERSION = 6
 
 GATHER_START = 2.0  # frame the header starts to gather
 STIFF_DEPTH = 0.10  # interlining of a stiffened header, below the top edge
@@ -41,9 +44,12 @@ STIFF_FADE = 0.05   # and the length over which its stiffness fades out
 STIFF_NOISE = 1.0   # spread of bending / stretch stiffness around nominal
 AIR_GATHER = 1.0    # air damping while gathering; raised to c.damping afterwards
 AIR_RAMP = 20       # frames for that change
+OPEN_REST = 20      # frames between closing and opening
+OPEN_SPEED = 0.012  # how far the leading edge moves in one frame, m
 
 ATTRS = ("cg_preview", "cg_t0", "cg_dur", "cg_row", "cg_pin", "cg_base",
-         "cg_head", "cg_len0", "cg_len1")
+         "cg_head", "cg_way", "cg_len0", "cg_len1",
+         "cg_t1", "cg_dur1", "cg_head1", "cg_len2", "cg_side", "cg_first", "cg_wide")
 
 
 # ----------------------------------------------------------------- params
@@ -52,18 +58,33 @@ def params(c):
     """CurtainSettings -> plain dict for profiles.header (cm for profile values)."""
     names = ("fullness", "spacing", "roundness", "header_depth", "gather", "allowance",
              "pinch_width", "fan_angle", "pinch_height", "cup_diameter", "face",
-             "fold_depth", "pole_diameter", "eyelet_diameter", "eyelet_margin", "edge",
+             "fold_depth", "pole_diameter", "eyelet_diameter", "eyelet_margin",
              "tab_width", "tab_length", "ruffle")
     p = {n: getattr(c, n) * 100.0 for n in names if n not in ("fullness", "roundness", "fan_angle")}
     p.update(fullness=c.fullness, roundness=c.roundness, fan_angle=math.degrees(c.fan_angle),
              type=c.type, width=c.width, res=c.resolution, seed=c.seed,
-             irregularity=c.irregularity)
+             irregularity=c.irregularity, position=c.position, tightness=c.tightness / 100.0,
+             stack=c.stack)
     return p
 
 
+def open_frames(c):
+    """Frames it takes to push an open curtain together."""
+    if c.position != "OPEN":
+        return 0
+    return max(c.gather_frames, round((c.width - c.hung_width) / OPEN_SPEED))
+
+
 def gather_end(c):
-    """Frame by which the header has finished gathering."""
-    return int(math.ceil(GATHER_START + c.gather_frames))
+    """Frame by which the header has its final shape."""
+    opening = open_frames(c)
+    return int(math.ceil(GATHER_START + c.gather_frames)) + (OPEN_REST + opening if opening else 0)
+
+
+def total_frames(c):
+    """Length of the simulation. c.frames is for the closed curtain."""
+    opening = open_frames(c)
+    return c.frames + (OPEN_REST + opening if opening else 0)
 
 
 # ------------------------------------------------------------------- rows
@@ -146,11 +167,21 @@ def _mean_headings(pts, n):
     return np.diff(np.interp(grid, cum, integral)) / (cum[-1] / n)
 
 
+def _edges(x, y, want):
+    """Headings and lengths of the edges of a polyline. want = the headings to
+    expect, which tell full turns apart."""
+    ex, ey = np.diff(x), np.diff(y)
+    h = np.arctan2(ey, ex)
+    return h + 2 * np.pi * np.round((want - h) / (2 * np.pi)), np.hypot(ex, ey)
+
+
 def build_mesh(c):
     """Return (mesh, info). The mesh is the flat sheet with UVs and the gather
     attributes; info carries the vertex groups for the caller."""
     hd = profiles.header(params(c))
     secs = hd.sections
+    final = (hd.opened or secs)[0][1]
+    c.hung_width = final[-1][0] - final[0][0]
     L = profiles.arclen(secs[0][1])
     nx = max(2, round(L / c.resolution))
     ncol = nx + 1
@@ -167,6 +198,9 @@ def build_mesh(c):
     ry, rz, way, size = _row_places(hd, depths)
 
     heads = [_mean_headings(p, nx) for _, p in secs]
+    if hd.opened:
+        open_res = [np.array(profiles.resample(p, nx)) for _, p in hd.opened]
+        open_heads = [_mean_headings(p, nx) for _, p in hd.opened]
 
     def section_at(d, data):
         """The profile points (data=res) or headings (data=heads) at depth d."""
@@ -186,7 +220,10 @@ def build_mesh(c):
     # straight ends belong to the outer pleats, whose units start where the
     # profile crosses the rail: a change of depth there makes no step
     x0, x1 = hd.waves or (prof0[:, 0].min(), prof0[:, 0].max())
-    unit = np.floor((np.clip(prof0[:, 0], x0, x1) - x0) / rep + 1e-6).astype(int)
+    if hd.marks is None:
+        unit = np.floor((np.clip(prof0[:, 0], x0, x1) - x0) / rep + 1e-6).astype(int)
+    else:
+        unit = np.searchsorted(hd.marks, prof0[:, 0])
     nunit = int(unit.max()) + 1
     u_amp = np.array([1.0 + c.irregularity * rng.uniform(-1, 1) for _ in range(nunit)])
     amp = u_amp[unit]
@@ -199,6 +236,9 @@ def build_mesh(c):
     len0 = np.zeros((nz, ncol))             # its flat length
     len1 = np.zeros((nz, ncol))             # its final length
     base = np.zeros((nz, ncol, 3))          # final row centre x, first vertex y
+    head1 = np.zeros((nz, ncol))            # the same for the open curtain
+    len2 = np.zeros((nz, ncol))
+    first = np.zeros((nz, ncol))            # its first vertex y
     eps = 0.25 * dz_head
     for j, d in enumerate(depths):
         prof = section_at(d, res)
@@ -207,8 +247,13 @@ def build_mesh(c):
         flat[j, :, 1] = ry[j]
         flat[j, :, 2] = rz[j]
         tx, ty = prof[:, 0], -prof[:, 1] * amp * size[j]
-        preview[j, :, 0] = tx - flat[j, :, 0]
-        preview[j, :, 1:] = ty[:, None] * way[j, 1:]
+        shown = (tx, ty)
+        if hd.opened:
+            # the depth of open folds follows from their uneven gaps
+            prof1 = section_at(d, open_res)
+            ox, oy = shown = prof1[:, 0], -prof1[:, 1] * size[j]
+        preview[j, :, 0] = shown[0] - flat[j, :, 0]
+        preview[j, :, 1:] = shown[1][:, None] * way[j, 1:]
         if d > hd.band + eps:
             continue
         if hd.pin[0] == "band":
@@ -220,14 +265,14 @@ def build_mesh(c):
                 for x in xs:
                     rowpin |= np.abs(prof[:, 0] - x) <= half
         pin[j] = rowpin
-        ex, ey = np.diff(tx), np.diff(ty)
-        h = np.arctan2(ey, ex)
-        want = -section_at(d, heads)        # minus: y is mirrored in ty
-        head[j, :-1] = h + 2 * np.pi * np.round((want - h) / (2 * np.pi))
+        # minus: y is mirrored in ty
+        head[j, :-1], len1[j, :-1] = _edges(tx, ty, -section_at(d, heads))
         len0[j, :-1] = L / nx
-        len1[j, :-1] = np.hypot(ex, ey)
         base[j, :, 0] = 0.5 * (tx[0] + tx[-1])
         base[j, :, 1] = ty[0]
+        if hd.opened:
+            head1[j, :-1], len2[j, :-1] = _edges(ox, oy, -section_at(d, open_heads))
+            first[j] = oy[0]
 
     verts = flat.reshape(-1, 3)
     faces = []
@@ -239,7 +284,18 @@ def build_mesh(c):
     me.from_pydata(verts.tolist(), [], faces)
     me.update()
     me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    # a closed curtain just keeps its headings in the second step
+    if not hd.opened:
+        head1, len2, first = head, len1, base[:, :, 1]
+    start1 = GATHER_START + c.gather_frames + OPEN_REST
     for name, typ, data in (("cg_preview", "FLOAT_VECTOR", preview),
+                            ("cg_t1", "FLOAT", np.full((nz, ncol), start1)),
+                            ("cg_dur1", "FLOAT", np.full((nz, ncol), float(max(1, open_frames(c))))),
+                            ("cg_head1", "FLOAT", head1),
+                            ("cg_len2", "FLOAT", len2),
+                            ("cg_first", "FLOAT", first),
+                            ("cg_side", "FLOAT", np.full((nz, ncol), 0.5 * hd.side)),
+                            ("cg_wide", "FLOAT", np.full((nz, ncol), secs[0][1][-1][0] - secs[0][1][0][0])),
                             ("cg_t0", "FLOAT", np.full((nz, ncol), GATHER_START)),
                             ("cg_dur", "FLOAT", np.full((nz, ncol), float(c.gather_frames))),
                             ("cg_row", "INT", np.repeat(np.arange(nz), ncol)),
@@ -301,9 +357,12 @@ def node_group():
     Preview on  -> position + cg_preview (header extruded straight down)
     Preview off -> pinned vertices fold along their row, with
         f    = smoothstep(frame; cg_t0, cg_t0 + cg_dur)
-        edge = mix(cg_len0, cg_len1, f) * (cos, sin)(f * cg_head)
+        g    = smoothstep(frame; cg_t1, cg_t1 + cg_dur1), the opening
+        edge = mix(mix(cg_len0, cg_len1, f), cg_len2, g)
+               * (cos, sin)(mix(f * cg_head, cg_head1, g))
         x    = sum of the edges before the vertex - half the row's sum + f * cg_base.x
-        q    = sum of the edges before the vertex + f * cg_base.y
+               + cg_side * max(0, cg_wide - the row's sum)
+        q    = sum of the edges before the vertex + mix(f * cg_base.y, cg_first, g)
         y, z = the row's own place + q * cg_way
     (cg_way is the y axis, except in a sleeve around a rod)"""
     ng = bpy.data.node_groups.get(NODE_GROUP)
@@ -357,22 +416,31 @@ def node_group():
 
     gi, go = node("NodeGroupInput", 900, 300), node("NodeGroupOutput", 1500, 200)
 
-    # progress f
-    t0 = attr("cg_t0", "FLOAT", -1300, 200)
-    t1 = math_("ADD", -1100, 100, t0, attr("cg_dur", "FLOAT", -1300, 50))
-    mr = node("ShaderNodeMapRange", -900, 250, data_type="FLOAT",
-              interpolation_type="SMOOTHSTEP", clamp=True)
-    feed(mr.inputs["Value"], node("GeometryNodeInputSceneTime", -1300, 350).outputs["Frame"])
-    feed(mr.inputs["From Min"], t0)
-    feed(mr.inputs["From Max"], t1)
-    f = mr.outputs["Result"]
+    frame = node("GeometryNodeInputSceneTime", -1300, 350).outputs["Frame"]
 
-    # the edge after each vertex, turned to f x its final heading
+    def progress(start, length, y):
+        t0 = attr(start, "FLOAT", -1300, y)
+        t1 = math_("ADD", -1100, y - 100, t0, attr(length, "FLOAT", -1300, y - 150))
+        mr = node("ShaderNodeMapRange", -900, y + 50, data_type="FLOAT",
+                  interpolation_type="SMOOTHSTEP", clamp=True)
+        feed(mr.inputs["Value"], frame)
+        feed(mr.inputs["From Min"], t0)
+        feed(mr.inputs["From Max"], t1)
+        return mr.outputs["Result"]
+
+    def mix(x, y, a, b, factor):
+        return math_("ADD", x, y, a,
+                     math_("MULTIPLY", x - 150, y - 100, math_("SUBTRACT", x - 300, y - 100, b, a), factor))
+
+    f = progress("cg_t0", "cg_dur", 200)
+    g = progress("cg_t1", "cg_dur1", 700)
+
+    # the edge after each vertex, turned to f x its closed heading, then on to
+    # the open one
     ang = math_("MULTIPLY", -650, 50, attr("cg_head", "FLOAT", -900, -50), f)
-    l0 = attr("cg_len0", "FLOAT", -900, -200)
-    l1 = attr("cg_len1", "FLOAT", -900, -350)
-    ln = math_("ADD", -450, -200, l0,
-               math_("MULTIPLY", -600, -300, math_("SUBTRACT", -750, -300, l1, l0), f))
+    ang = mix(-500, 500, ang, attr("cg_head1", "FLOAT", -900, 500), g)
+    ln = mix(-450, -200, attr("cg_len0", "FLOAT", -900, -200), attr("cg_len1", "FLOAT", -900, -350), f)
+    ln = mix(-450, -450, ln, attr("cg_len2", "FLOAT", -900, -500), g)
     xy = node("ShaderNodeCombineXYZ", -300, 100)
     feed(xy.inputs["X"], math_("COSINE", -450, 100, ang))
     feed(xy.inputs["Y"], math_("SINE", -450, -50, ang))
@@ -386,6 +454,18 @@ def node_group():
     pos = vec("SUBTRACT", 450, 50, acc.outputs["Trailing"], half)
     pos = vec("ADD", 600, 50, pos,
               scale(450, -150, attr("cg_base", "FLOAT_VECTOR", 280, -250), f))
+    # opening: towards the stacking side, and the first vertex's own y
+    total = node("ShaderNodeSeparateXYZ", 280, -400)
+    feed(total.inputs[0], acc.outputs["Total"])
+    closer = math_("MAXIMUM", 600, -400, 0.0,
+                   math_("SUBTRACT", 450, -400, attr("cg_wide", "FLOAT", 280, -500), total.outputs["X"]))
+    base = node("ShaderNodeSeparateXYZ", 280, -650)
+    feed(base.inputs[0], attr("cg_base", "FLOAT_VECTOR", 100, -650))
+    shift = node("ShaderNodeCombineXYZ", 900, -450)
+    feed(shift.inputs["X"], math_("MULTIPLY", 750, -400, attr("cg_side", "FLOAT", 600, -550), closer))
+    feed(shift.inputs["Y"], math_("MULTIPLY", 750, -600, g, math_(
+        "SUBTRACT", 600, -700, attr("cg_first", "FLOAT", 450, -750), base.outputs["Y"])))
+    pos = vec("ADD", 700, 50, pos, shift.outputs["Vector"])
 
     # the folds swing along the row's own direction instead of y
     part = node("ShaderNodeSeparateXYZ", 750, 250)
@@ -454,7 +534,7 @@ def build_helpers(ob, c, hd):
     clear_helpers(ob)
     if not c.add_hardware:
         return
-    secs0 = hd.sections[0][1]
+    secs0 = (hd.opened or hd.sections)[0][1]
     for h in hd.helpers:
         if h[0] == "ROD":
             _, z, r = h
@@ -564,7 +644,7 @@ def setup_cloth(ob, c):
     col.use_self_collision = c.self_collision
     col.self_distance_min = _self_distance(c)
     mod.point_cache.frame_start = 1
-    mod.point_cache.frame_end = c.frames
+    mod.point_cache.frame_end = total_frames(c)
     return mod
 
 
@@ -650,7 +730,7 @@ def prepare_settle(ob):
     _key_damping(ob, c)
     mod = ob.modifiers[CLOTH]
     mod.show_viewport = mod.show_render = True
-    mod.point_cache.frame_end = c.frames
+    mod.point_cache.frame_end = total_frames(c)
 
 
 def finish(ob):

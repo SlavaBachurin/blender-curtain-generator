@@ -104,7 +104,7 @@ class CURTAIN_OT_settle(bpy.types.Operator):
         c = self.ob.curtain
         build.rebuild(self.ob)
         build.prepare_settle(self.ob)
-        self.frames = c.frames
+        self.frames = build.total_frames(c)
         self.f = 1
         self.t0 = time.time()
 
@@ -151,7 +151,7 @@ class CURTAIN_OT_settle(bpy.types.Operator):
                  "You can rotate and zoom the view."]
         end = build.gather_end(self.ob.curtain)
         if self.f - 1 < end:
-            lines.append(f"The header is still folding (until frame {end}).")
+            lines.append(f"The header is still moving (until frame {end}).")
         hud.show(context, lines)
         context.workspace.status_text_set(
             "Curtain simulation paused: Enter keeps this shape, Backspace goes back to the preview, "

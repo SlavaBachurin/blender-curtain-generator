@@ -17,6 +17,11 @@ returns a Header with:
                sleeve(); None = a flat sheet
     helpers    rod / tab geometry to add next to the curtain
     notes      simulation proxies the user should know about
+    opened     the same sections pushed together (an open curtain), or None;
+               helpers then belong to this state
+
+With position = "OPEN" the closed sections stay as they are: the curtain is
+gathered closed first and then opened. See opened.py.
 """
 
 import math
@@ -63,8 +68,8 @@ DEFAULTS = {
     "BOX_INVERTED": dict(face=10.0, fold_depth=4.0, header_depth=12.0, res=1.0, row=3.5,
                          frames=300, gather_frames=60),
     "EYELET": dict(fullness=1.9, spacing=9.0, pole_diameter=2.8, eyelet_diameter=4.0,
-                   eyelet_margin=2.5, edge=3.0,
-                   roundness=0.75, res=2.0, row=4.0, frames=200, gather_frames=50,
+                   eyelet_margin=2.5, roundness=0.75,
+                   res=2.0, row=4.0, frames=200, gather_frames=50,
                    mass=1.0, bending=2.0, tension=80.0, header_stiffness=100.0),
     "TAB_TOP": dict(fullness=1.35, spacing=12.0, pole_diameter=2.5, tab_width=4.0,
                     tab_length=6.0, res=2.0, row=4.0, frames=200, gather_frames=50,
@@ -72,6 +77,10 @@ DEFAULTS = {
     "ROD_POCKET": dict(fullness=2.6, gather=1.3, pole_diameter=1.6, ruffle=0.0,
                        res=0.8, row=3.5, frames=250, gather_frames=60),
 }
+
+# Mesh spacing along the fabric (cm) of an open curtain, where it differs: the
+# coarse meshes above can't follow folds this tight, and the hem tangles.
+OPEN_RES = {"WAVE": 1.2, "EYELET": 1.35, "TAB_TOP": 1.35}
 
 # The fabric (cloth settings, no unit conversion) of types that don't set their
 # own above. Eyelet and tab top curtains are heavy, with a stiffened top.
@@ -97,6 +106,9 @@ class Header:
     fullness: float = 0.0
     waves: tuple = None         # x range of the repeating part, without straight ends
     wrap: list = None
+    marks: list = None          # borders of uneven pleat units
+    opened: list = None
+    side: float = 0.0           # where an open curtain stacks: -1 left, 0 centre, 1 right
 
 
 # ----------------------------------------------------------------- helpers
@@ -169,49 +181,65 @@ def odd_count(span, size, minimum=3):
 
 # ------------------------------------------------------------ the profiles
 
-def with_tails(pts, edge, depth, samples=12):
-    """Straight fabric ends past the first and the last attachment point: each
-    runs from there back to the wall side of the waves, `edge` further out."""
-    x0, x1 = pts[0][0], pts[-1][0]
-    line = [(edge * j / samples, -depth * j / samples) for j in range(samples, 0, -1)]
-    return ([(x0 - dx, y) for dx, y in line] + pts +
-            [(x1 + dx, y) for dx, y in reversed(line)])
+def with_tails(pts, length, samples=12):
+    """Straight fabric ends past the first and the last attachment point. Each
+    carries on in the direction in which the wave reaches the rail there."""
+    def end(p, q):          # from p, away from its neighbour q
+        k = length / math.dist(p, q) / samples
+        return [(p[0] + (p[0] - q[0]) * k * j, p[1] + (p[1] - q[1]) * k * j)
+                for j in range(1, samples + 1)]
+
+    return end(pts[0], pts[1])[::-1] + pts + end(pts[-1], pts[-2])
 
 
-def wave_profile(span, half_spacing, fullness, exponent, edge=0.0):
-    """edge > 0 adds straight ends (with_tails) inside the same span."""
-    edge = min(edge, span / 4.0)
-    n = odd_count(span - 2.0 * edge, half_spacing)
-    hs = (span - 2.0 * edge) / n
+def wave_profile(span, half_spacing, fullness, exponent, ends=False, samples=24):
+    """ends: straight ends (with_tails) back to the wall side of the waves,
+    inside the same span."""
+    # a straight end is this long along the rail, in half-waves
+    run = 1.0 / (samples * math.sin(math.pi / samples) ** exponent) if ends else 0.0
+    n = odd_count(span / half_spacing - 2.0 * run, 1.0)
+    hs = span / (n + 2.0 * run)
 
     def make(a):
-        pts, _ = alternating_waves([hs] * n, [a] * n, exponent)
-        return with_tails(pts, edge, a) if edge > 0 else pts
+        pts, _ = alternating_waves([hs] * n, [a] * n, exponent, samples)
+        if ends:
+            pts = with_tails(pts, math.dist(pts[0], pts[1]) * a / pts[1][1])
+        return pts
 
     amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.01, 60.0)
     return make(amp), [i * hs for i in range(n + 1)], 2 * hs
 
 
-def tab_profile(span, spacing, tab, fullness, samples=24):
+def tab_profile(span, spacing, tab, fullness, seed, samples=24):
     """The fabric runs flat along the rail under each tab, so a tab meets it
-    over its whole width, and swings to the room side and the wall side in
-    turn between them. The outer tabs end flush with the side edges.
-    Returns (pts, tab centres, repeat, tab width)."""
+    over its whole width, and swings out between the tabs. Nothing makes
+    neighbouring folds alternate, so the side of each one is random (a little
+    more often the room side), and the tabs are not quite evenly spaced. Every
+    fold has the same fabric. The outer tabs end flush with the side edges.
+    Returns (pts, tab centres, mean spacing, tab width, sides, fold length)."""
     n = odd_count(span - tab, spacing)
     tab = min(tab, 0.6 * span / (n + 1))        # leave room for the waves
     hs = (span - tab) / n
-    gap = hs - tab
+    rng = random.Random(seed)
+    sides = [1.0 if rng.random() < 0.6 else -1.0 for _ in range(n)]
+    if len(set(sides)) == 1:
+        sides[n // 2] *= -1.0
+    gaps = [1.0 + 0.12 * (2.0 * rng.random() - 1.0) for _ in range(n)]
+    gaps = [g * (hs - tab) * n / sum(gaps) for g in gaps]
+    length = max((span * fullness - tab * (n + 1)) / n, 1.001 * max(gaps))
 
-    def make(a):
-        pts = [(0.0, 0.0)]
-        for i in range(n):
-            x, side = i * hs + tab, (a if i % 2 == 0 else -a)
-            pts += [(x + gap * j / samples, side * math.sin(math.pi * j / samples) ** 2)
-                    for j in range(samples + 1)]
-        return pts + [(span, 0.0)]
+    def fold(gap, a):
+        return [(gap * j / samples, a * math.sin(math.pi * j / samples) ** 2)
+                for j in range(samples + 1)]
 
-    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.0, 60.0)
-    return make(amp), [tab / 2.0 + i * hs for i in range(n + 1)], 2 * hs, tab
+    pts, attach, x = [(0.0, 0.0)], [tab / 2.0], tab
+    for g, side in zip(gaps, sides):
+        amp = solve(lambda a: arclen(fold(g, a)), length, 0.0, 60.0, 40)
+        pts += [(x + u, side * v) for u, v in fold(g, amp)]
+        x += g + tab
+        attach.append(x - tab / 2.0)
+    pts.append((span, 0.0))
+    return pts, attach, hs, tab, sides, length
 
 
 def gathered_profile(span, half_period, fullness, seed, period_spread=0.3, amp_spread=0.35):
@@ -363,7 +391,10 @@ def box_profile(span, face, fold_depth, inverted=False, gap=0.35):
 # ------------------------------------------------------------ entry point
 
 def header(p):
-    """p: dict with 'type', 'width' and 'res' in metres; the rest in cm as DEFAULTS."""
+    """p: dict with 'type', 'width' and 'res' in metres; the rest in cm as
+    DEFAULTS. For an open curtain also position = "OPEN", tightness (0..1) and
+    stack = "LEFT", "CENTER" or "RIGHT"."""
+    from . import opened as op                  # it needs this module first
     t = p["type"]
     span = p["width"] * 100.0
     res = p["res"] * 100.0           # mesh spacing along the fabric, cm
@@ -382,11 +413,17 @@ def header(p):
     sections = None
     waves = None
     wrap = None
+    marks = None
+    is_open = p.get("position") == "OPEN"
+    tight = p.get("tightness", 1.0)
+    rng = random.Random(p["seed"] * 31 + 5)
+    rnd = [p.get("irregularity", 0.0) * 2.0 * (2.0 * rng.random() - 1.0) for _ in range(3000)]
+    opened = new_attach = None
 
     if t in ("WAVE", "EYELET"):
         pts, attach, repeat = wave_profile(span, p["spacing"], p["fullness"],
                                            p.get("roundness", 1.0),
-                                           p["edge"] if t == "EYELET" else 0.0)
+                                           ends=(t == "EYELET"))
         waves = (attach[0], attach[-1])
         if t == "EYELET":
             r = p["eyelet_diameter"] / 2.0
@@ -397,9 +434,15 @@ def header(p):
             helpers.append(("ROD", -drop, p["pole_diameter"] / 2.0))
             helpers.append(("RINGS", -drop, r, [x for x in attach]))
         sections = [(0.0, pts)]
+        if is_open:
+            pts, new_attach = op.wave(pts, attach, op.EYELET_TIGHT if t == "EYELET" else op.WAVE_TIGHT,
+                                      tight, rnd, with_tails)
+            opened = [(0.0, pts)]
 
     elif t == "TAB_TOP":
-        pts, attach, repeat, tw = tab_profile(span, p["spacing"], p["tab_width"], p["fullness"])
+        pts, attach, repeat, tw, sides, length = tab_profile(
+            span, p["spacing"], p["tab_width"], p["fullness"], p["seed"])
+        marks = attach[1:-1]
         if tw < p["tab_width"] - 1e-6:
             notes.append(f"Tab width {p['tab_width']:.1f} cm is reduced to {tw:.1f} cm "
                          f"to leave room between the tabs")
@@ -412,18 +455,32 @@ def header(p):
         helpers.append(("ROD", p["tab_length"], pole_r))
         helpers.append(("TABS", p["tab_length"], pole_r, tw, attach))
         sections = [(0.0, pts)]
+        if is_open:
+            pts, new_attach = op.tabs(attach, tw, sides, length, tight,
+                                      [max(-1.0, min(1.0, 3.0 * v)) for v in rnd])
+            opened = [(0.0, pts)]
 
     elif t in ("PENCIL", "ROD_POCKET"):
         hp = proxy(p["gather"], MIN_GATHER_SPACINGS * res, "Gather size")
         spread = (0.3, 0.35) if t == "PENCIL" else (0.45, 0.5)
         pts = gathered_profile(span, hp, p["fullness"], p["seed"], *spread)
         repeat = 2 * hp
+        sections = [(0.0, pts)]
+        swing = max(abs(y) for _, y in pts) * (1.0 + p.get("irregularity", 0.0))
+        if is_open and t == "PENCIL":
+            # the hooks, and the folds of the tape between them
+            hook = span / max(1, round(span / p["spacing"]))
+            peaks = [abs(y) for (_, a), (_, y), (_, b) in zip(pts, pts[1:], pts[2:])
+                     if abs(y) > max(abs(a), abs(b))]
+            thick = 1.5 * 2.0 * sum(peaks) / len(peaks)     # the gathers are uneven
+            opened = [(0.0, op.tape(pts, span, hook, thick + op.TAPE_GAP, tight, back=False))]
+        elif is_open:
+            opened = [(0.0, op.gathers(pts, 12, tight))]
+            swing = max(swing, max(abs(y) for _, y in opened[0][1]))
         if t == "ROD_POCKET":
-            swing = max(abs(y) for _, y in pts) * (1.0 + p.get("irregularity", 0.0))
             wrap, z_rod = sleeve(p["pole_diameter"] / 2.0, swing, p["ruffle"])
             band = arclen([q[:2] for q in wrap])
             helpers.append(("ROD", z_rod, p["pole_diameter"] / 2.0))
-        sections = [(0.0, pts)]
 
     elif t in ("PINCH_SINGLE", "PINCH_DOUBLE", "PINCH_TRIPLE"):
         k = {"PINCH_SINGLE": 1, "PINCH_DOUBLE": 2, "PINCH_TRIPLE": 3}[t]
@@ -444,17 +501,38 @@ def header(p):
             # fixed header: fanned top edge -> closed pinch -> fanned lower edge
             sections = [(0.0, top), (h, closed), (2.0 * h, top)]
             band = 2.0 * h
+        if is_open:
+            fan = op.fan_angle(fan, k, b, alw, tight) if k > 1 else 0.0
+            angles = [0.0] if k == 1 else [-fan + 2 * fan * j / (k - 1) for j in range(k)]
+            groups = [lobes(0.0, b, k, angles,
+                            solve(lambda s: arclen(lobes(0.0, b, k, angles, s)), alw, 0.05, 40.0))]
+            if k > 1:
+                groups.append(closed_group(0.0, s_cl))
+            n = len(attach)
+            rows, new_attach = op.pinch(n, span / n - b, b, arclen(top) / n - alw, op.PINCH_GAP,
+                                        tight, rnd, groups)
+            opened = [(d, rows[i % 2]) for i, (d, _) in enumerate(sections)]
 
     elif t == "GOBLET":
         b = proxy(p["pinch_width"], MIN_PINCH_SPACINGS * res * 0.5, "Pinch width")
         radius = max(p["cup_diameter"] / 2.0, b / 2.0 + 0.2)
         pts, attach, repeat = pinch_row(span, p["spacing"], b, lambda x, s: goblet(x, b, s), radius)
         sections = [(0.0, pts)]
+        if is_open:
+            cup, n = goblet(0.0, b, radius), len(attach)
+            rows, new_attach = op.pinch(n, span / n - b, b, arclen(pts) / n - arclen(cup),
+                                        2.0 * radius + op.CUP_GAP - b, tight,
+                                        [abs(v) for v in rnd], [cup])
+            opened = [(0.0, rows[0])]
 
     elif t in ("BOX", "BOX_INVERTED"):
         pts, repeat = box_profile(span, p["face"], p["fold_depth"], inverted=(t == "BOX_INVERTED"),
                                   gap=p.get("layer_gap", 0.35))
         sections = [(0.0, pts)]
+        if is_open:
+            # every face folds along its middle; three layers meet at each joint
+            packet = 4.0 * p.get("layer_gap", 0.35) + 0.2
+            opened = [(0.0, op.tape(pts, span, repeat / 2.0, packet, tight, back=True))]
     else:
         raise ValueError(t)
 
@@ -464,6 +542,15 @@ def header(p):
     cx = 0.5 * (lo + hi)
     m = lambda v: v / 100.0
     sections = [(m(d), [(m(x - cx), m(y)) for x, y in pts]) for d, pts in sections]
+    side = {"LEFT": -1.0, "RIGHT": 1.0}.get(p.get("stack"), 0.0)
+    at = cx                                     # the x of the open sections that becomes 0
+    if opened:
+        x0, x1 = opened[0][1][0][0], opened[0][1][-1][0]
+        c0, c1 = sections[0][1][0][0], sections[0][1][-1][0]
+        at = (x0 + x1) / 2.0 - 50.0 * side * ((c1 - c0) - (x1 - x0) / 100.0)
+        if new_attach:
+            helpers = [h[:-1] + (new_attach,) if h[0] in ("RINGS", "TABS") else h for h in helpers]
+        opened = [(m(d), [(m(x - at), m(y)) for x, y in pts]) for d, pts in opened]
     if pin[0] == "spots":
         pin = ("spots", m(pin[1]), [m(x - cx) for x in pin[2]], m(pin[3]))
     hs = []
@@ -471,13 +558,15 @@ def header(p):
         if h[0] == "ROD":
             hs.append(("ROD", m(h[1]), m(h[2])))
         elif h[0] == "RINGS":
-            hs.append(("RINGS", m(h[1]), m(h[2]), [m(x - cx) for x in h[3]]))
+            hs.append(("RINGS", m(h[1]), m(h[2]), [m(x - at) for x in h[3]]))
         elif h[0] == "TABS":
-            hs.append(("TABS", m(h[1]), m(h[2]), m(h[3]), [m(x - cx) for x in h[4]]))
+            hs.append(("TABS", m(h[1]), m(h[2]), m(h[3]), [m(x - at) for x in h[4]]))
     if waves:
         waves = tuple(m(x - cx) for x in waves)
+    if marks:
+        marks = [m(x - cx) for x in marks]
     if wrap:
         wrap = [(m(y), m(z), dy, dz) for y, z, dy, dz in wrap]
     L = arclen(sections[0][1])
-    return Header(waves=waves, wrap=wrap, sections=sections, band=m(band), pin=pin, helpers=hs, notes=notes,
+    return Header(waves=waves, wrap=wrap, marks=marks, opened=opened, side=side, sections=sections, band=m(band), pin=pin, helpers=hs, notes=notes,
                   repeat=m(repeat), fullness=L / p["width"])

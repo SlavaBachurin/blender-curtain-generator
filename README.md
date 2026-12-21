@@ -10,7 +10,7 @@ Pleated curtains for ArchViz. The add-on starts from a flat sheet of fabric and 
 "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --factory-startup --command extension build --source-dir curtain_generator --output-dir dist
 ```
 
-2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-2.2.0.zip`.
+2. In Blender 5.0 or later: **Edit › Preferences › Get Extensions › ⌄ (top right) › Install from Disk…**, and pick `dist/curtain_generator-3.0.0.zip`.
 
 ## Use
 
@@ -24,6 +24,15 @@ Each curtain object is one panel. For a pair, add two curtains. Any objects in t
 
 **UVs:** U is the distance along the fabric and V is the height, both in metres, so a fabric texture at real scale maps without stretching. Stretch in the settled fabric stays around 1%.
 
+## Closed and open
+
+**Position** switches between a closed curtain, drawn across the window, and an open one, pushed together. **Rail width** is always the width of the closed curtain: it sets the fabric and the number of pleats, and an open curtain is the same curtain with its fixings closer together. The rod keeps its full length.
+
+- **Stack:** where the open curtain goes: the left end of the rail, the right end (as seen from the room), or the centre.
+- **Tightness:** 100% is as tight as the pleat type gets, 0% is as wide as closed. The panel shows how much of the rail the curtain covers.
+
+**Settle** gathers an open curtain closed first and then pushes it together, so it takes longer than a closed one. The result is one mesh, in the position you chose.
+
 ## Pleat types
 
 | Type | Held during the settle | Heading settings |
@@ -35,18 +44,18 @@ Each curtain object is one panel. For a pair, add two curtains. Any objects in t
 | Triple pinch | whole header, 2 × pinch height | space, allowance, pinch width, fan angle, pinch height |
 | Goblet | buckram (10 cm), including the cup | space, cup diameter, pinch width |
 | Box / Inverted box | stitched depth (12 cm) | face width, fold depth |
-| Eyelet | a patch around each eyelet | fullness, eyelet spacing, edge offset, pole and eyelet diameter, fabric above the eyelets |
+| Eyelet | a patch around each eyelet | fullness, eyelet spacing, pole and eyelet diameter, fabric above the eyelets |
 | Tab top | the top edge (2 cm) | fullness, tab spacing, pole diameter, tab width and drop |
 | Rod pocket | the sleeve around the rod (+ ruffle) | fullness, gather size, pole diameter, ruffle |
 
 Double and triple pinch headers are lofted through three cross-sections: the fanned top edge, the closed pinch at the stitching, and the fanned profile again at the header's lower edge. The cross-sections are drawn in [pleat_types/pleat_types.md](pleat_types/pleat_types.md).
 
-The number of pleats/waves is fitted to the rail width, and the spacing is adjusted slightly so they fit exactly. Wave, eyelet, tab-top, pencil and rod-pocket headers always have an odd number of half-waves (so an even number of carriers, eyelets or tabs): the first and last fold both bulge toward the room, and both side edges turn back toward the wall the same way. On eyelet curtains the fabric runs on past the outer eyelets: a straight end goes back to the wall side and stops 3 cm further along the pole (**Edge offset**). The rail width includes these ends. **Fabric above eyelets** (default 2.5 cm) is the distance from the eyelet ring to the top edge; the curtain height is measured from the top edge, so a larger value lowers the pole, not the hem. On tab top curtains the fabric runs flat along the pole under each tab and waves between the tabs; the outer tabs end flush with the side edges. The top of a rod pocket curtain is a real sleeve: the fabric goes up behind the rod, over it and down the front to a seam below. It gathers along the rod and hangs on it: the folds are shallow where the weight presses them on the rod and reach their full depth at the seam. With a **Ruffle height** a second seam closes it above the rod, and both layers stand on up.
+The number of pleats/waves is fitted to the rail width, and the spacing is adjusted slightly so they fit exactly. Wave, eyelet, tab-top, pencil and rod-pocket headers always have an odd number of half-waves (so an even number of carriers, eyelets or tabs): the first and last fold both bulge toward the room, and both side edges turn back toward the wall the same way. On eyelet curtains the fabric runs on past the outer eyelets: a straight end carries on to the wall side, in the direction in which the wave reaches the pole. The rail width includes these ends. **Fabric above eyelets** (default 2.5 cm) is the distance from the eyelet ring to the top edge; the curtain height is measured from the top edge, so a larger value lowers the pole, not the hem. On tab top curtains the fabric runs flat along the pole under each tab and folds between the tabs, each fold to the room or the wall side at random (change the **Seed** for another pattern); the outer tabs end flush with the side edges. The top of a rod pocket curtain is a real sleeve: the fabric goes up behind the rod, over it and down the front to a seam below. It gathers along the rod and hangs on it: the folds are shallow where the weight presses them on the rod and reach their full depth at the seam. With a **Ruffle height** a second seam closes it above the rod, and both layers stand on up.
 
 ## Settings worth knowing
 
 - **Variation:** two curtains with the same settings and seed come out the same; a different **Seed** gives a different variant. **Fabric unevenness** is the largest local shrink of the fabric (default 0.015 = 1.5%); uneven fabric is what makes curtains hang differently, and above ~0.03 it looks crumpled. **Pleat irregularity** varies the depth of each pleat. Seeded noise in bending and stretch stiffness is always on.
-- **Resolution / Row spacing:** vertex spacing along the fabric and from the header to the hem. Each type sets its own: 2 cm × 3.5–4 cm for wave, eyelet and tab top; 0.7–1 cm × 3.5 cm for pinches, goblets, boxes and gathers. The header band always uses the resolution (at most 1.5 cm) for its rows. Halving the resolution roughly doubles the vertex count and more than doubles the settle time.
+- **Resolution / Row spacing:** vertex spacing along the fabric and from the header to the hem. Each type sets its own: 2 cm × 3.5–4 cm for wave, eyelet and tab top; 0.7–1 cm × 3.5 cm for pinches, goblets, boxes and gathers. **Open** wave, eyelet and tab top curtains default to a finer mesh (1.2–1.35 cm along the fabric), because a coarser one tangles at the hem. The header band always uses the resolution (at most 1.5 cm) for its rows. Halving the resolution roughly doubles the vertex count and more than doubles the settle time.
 - **Frames, Gather frames, Damping:** simulation length; how long one pleat takes to gather from the flat sheet; and the air damping after the gather, which stops the curtain swinging (it starts out much wider than the rail). Pinch pleats need ~300 frames.
 - **Fabric weight, Bending stiffness, Stretch stiffness:** the usual cloth settings. Stretch stiffness is set high (40) on purpose, so the hem barely drops under the fabric's weight. The fabric is cut longer by half the unevenness, so after it shrinks the hem lands at the set height. These settings belong to the pleat type and are reset when you change it: eyelet and tab top curtains default to a heavier fabric.
 - **Header stiffness:** bending stiffness of the top 10 cm, like a sewn-in stiffening band. It keeps the top edge from sagging between the fixings while the fabric below stays soft. Only eyelet and tab top curtains use it by default (100); 0 means the same as the fabric.
@@ -77,7 +86,8 @@ Solidify more than doubles the triangles. Skip it for sheers: light would pass t
   | Pencil | 18k | 4 min |
   | Rod pocket | 18k | 6 min |
 
-  Time scales roughly with rail width. Lower the resolution for drafts.
+  Time scales roughly with rail width. Lower the resolution for drafts. These are closed curtains. Open ones take longer: 2.5–11 min for 0.6–0.9 m panels, and about 11 min for a 1.4 m wave (five running at once).
+- **Open curtains:** the folds are very close together, so now and then one catches on its neighbour near the hem. Another **Seed** or a slightly lower **Tightness** can clear it.
 - **The object scale must be 1.** Sizes are real-world.
 - **Rings, tabs and the rod are simple helper objects** parented to the curtain (toggle *Rod, rings and tabs*). They are rebuilt with the curtain, so model your own hardware if you need detail.
 
@@ -87,6 +97,7 @@ Version 1 extruded the header straight down as a start shape and let it relax to
 
 - The curtain mesh is the **flat sheet**, which is also the cloth's rest state. (Blender's cloth Rest Shape Key does nothing in Blender 5.0–5.2, so a flat rest state can't be given any other simple way.)
 - Only the header band is **pinned**. The *Curtain Gather* Geometry Nodes modifier, before the cloth, folds the band from the flat sheet into the header profile. It animates the fold angle, not the vertex positions: every mesh edge along the band turns towards its final heading, so the fabric keeps its length on the way (apart from turns tighter than the mesh). The whole band folds in step, so pleats never overtake each other.
+- For an open curtain the same modifier then turns every edge on, from its heading in the closed header to its heading in the open one.
 - The same modifier shows the preview before a settle.
 - **Variation** comes from the seed: the cloth's Shrink, Bend and Stretch vertex groups hold smooth seeded noise, and pleat depth varies slightly.
 - The cloth solver itself is deterministic: identical inputs give identical curtains, so all variation has to be put into the inputs.

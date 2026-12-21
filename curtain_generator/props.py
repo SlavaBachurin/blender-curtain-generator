@@ -22,6 +22,26 @@ def _changed(self, context):
         self.outdated = True
 
 
+def default_resolution(c, position):
+    res = profiles.DEFAULTS[c.type]["res"]
+    if position == "OPEN":
+        res = profiles.OPEN_RES.get(c.type, res)
+    return res / 100.0
+
+
+def _position_changed(self, context):
+    """Open folds may need a finer mesh: switch to the default resolution of the
+    new position, unless the user has set their own."""
+    if _guard["busy"] or not self.is_curtain:
+        return
+    before = "CLOSED" if self.position == "OPEN" else "OPEN"
+    if abs(self.resolution - default_resolution(self, before)) < 1e-5:
+        _guard["busy"] = True
+        self.resolution = default_resolution(self, self.position)
+        _guard["busy"] = False
+    _changed(self, context)
+
+
 def apply_type_defaults(c):
     d = {**profiles.FABRIC, **profiles.DEFAULTS[c.type]}
     _guard["busy"] = True
@@ -32,7 +52,7 @@ def apply_type_defaults(c):
             elif k == "fan_angle":
                 c.fan_angle = math.radians(v)
             elif k == "res":
-                c.resolution = v / 100.0
+                c.resolution = default_resolution(c, c.position)
             elif k == "row":
                 c.row_spacing = v / 100.0
             else:
@@ -58,7 +78,22 @@ class CurtainSettings(bpy.types.PropertyGroup):
     is_curtain: BoolProperty(default=False, options={"HIDDEN"})
     type: EnumProperty(name="Pleat type", items=profiles.TYPES, default="WAVE", update=_type_changed)
 
-    width: L("Rail width", 1.4, 0.1, 6.0, "Finished width of the curtain on the rail")
+    width: L("Rail width", 1.4, 0.1, 6.0, "Width of the closed curtain on the rail. It also sets the "
+             "fabric and the number of pleats of an open one")
+    position: EnumProperty(
+        name="Position", items=[("CLOSED", "Closed", "Drawn across the window: covers the whole rail"),
+                                ("OPEN", "Open", "Pushed together. The same curtain is gathered closed "
+                                 "first and then opened")],
+        default="CLOSED", update=_position_changed)
+    stack: EnumProperty(
+        name="Stack", items=[("LEFT", "Left", "Push the curtain to the left end of the rail"),
+                             ("CENTER", "Centre", "Push both edges to the middle of the rail"),
+                             ("RIGHT", "Right", "Push the curtain to the right end of the rail")],
+        default="LEFT", update=_changed)
+    tightness: FloatProperty(
+        name="Tightness", default=100.0, min=0.0, max=100.0, precision=0, subtype="PERCENTAGE",
+        update=_changed, description="How far the open curtain is pushed together. "
+        "100% = as tight as this pleat type gets, 0% = as wide as closed")
     height: L("Height", 2.5, 0.3, 6.0, "From the top edge to the hem")
 
     # heading
@@ -83,8 +118,6 @@ class CurtainSettings(bpy.types.PropertyGroup):
     eyelet_diameter: L("Eyelet diameter", 0.04, 0.02, 0.1)
     eyelet_margin: L("Fabric above eyelets", 0.025, 0.0, 0.1,
                      "From the top edge of the fabric to the eyelet ring")
-    edge: L("Edge offset", 0.03, 0.005, 0.1, "How far past the outer eyelet the side edge ends, along "
-            "the pole. The fabric runs straight from the eyelet to the back of the curtain")
     tab_width: L("Tab width", 0.04, 0.015, 0.12)
     tab_length: L("Tab drop", 0.06, 0.02, 0.2, "Pole centre above the top edge")
     ruffle: L("Ruffle height", 0.0, 0.0, 0.15, "Heading above the rod")
@@ -138,6 +171,7 @@ class CurtainSettings(bpy.types.PropertyGroup):
     n_sheet: IntProperty(options={"HIDDEN"})
     vert_count: IntProperty(options={"HIDDEN"})
     fabric_width: FloatProperty(options={"HIDDEN"}, unit="LENGTH")
+    hung_width: FloatProperty(options={"HIDDEN"}, unit="LENGTH")
     notes: StringProperty(options={"HIDDEN"})
 
 
@@ -157,7 +191,7 @@ FIELDS = {
     "BOX": [("face", None), ("fold_depth", None), ("header_depth", "Stitched depth")],
     "BOX_INVERTED": [("face", None), ("fold_depth", None), ("header_depth", "Stitched depth")],
     "EYELET": [("fullness", None), ("spacing", "Eyelet spacing"), ("roundness", None),
-               ("edge", None), ("pole_diameter", None), ("eyelet_diameter", None),
+               ("pole_diameter", None), ("eyelet_diameter", None),
                ("eyelet_margin", None)],
     "TAB_TOP": [("fullness", None), ("spacing", "Tab spacing"), ("pole_diameter", None),
                 ("tab_width", None), ("tab_length", None)],

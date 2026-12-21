@@ -75,54 +75,68 @@ def jitter(rng, n, base, spread):
 # ------------------------------------------------------- wave-like profiles
 
 
-def with_tails(pts, edge, depth, samples=12):
-    """Straight fabric ends past the first and the last attachment point: each
-    runs from there back to the wall side of the waves, `edge` further out."""
-    x0, x1 = pts[0][0], pts[-1][0]
-    line = [(edge * j / samples, -depth * j / samples) for j in range(samples, 0, -1)]
-    return ([(x0 - dx, y) for dx, y in line] + pts +
-            [(x1 + dx, y) for dx, y in reversed(line)])
+def with_tails(pts, length, samples=12):
+    """Straight fabric ends past the first and the last attachment point. Each
+    carries on in the direction in which the wave reaches the rail there."""
+    def end(p, q):          # from p, away from its neighbour q
+        k = length / math.dist(p, q) / samples
+        return [(p[0] + (p[0] - q[0]) * k * j, p[1] + (p[1] - q[1]) * k * j)
+                for j in range(1, samples + 1)]
+
+    return end(pts[0], pts[1])[::-1] + pts + end(pts[-1], pts[-2])
 
 
 def wave_profile(key, name, half_spacing, n_half, fullness, exponent, rail,
-                 pole_d=0.0, attach_label="carrier", edge=0.0, note=""):
+                 pole_d=0.0, attach_label="carrier", ends=False, note=""):
+    """ends: straight ends back to the wall side of the waves."""
     spacings = [half_spacing] * n_half
-    span = half_spacing * n_half + 2.0 * edge
 
     def make(a):
         pts, _ = alternating_waves(spacings, [a] * n_half, exponent)
-        return with_tails(pts, edge, a) if edge > 0 else pts
+        if ends:
+            pts = with_tails(pts, math.dist(pts[0], pts[1]) * a / pts[1][1])
+        return pts
 
-    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.01, 40.0)
-    pts = make(amp)
+    def ratio(pts):
+        return arclen(pts) / (pts[-1][0] - pts[0][0])
+
+    pts = make(solve(lambda a: ratio(make(a)), fullness, 0.01, 40.0))
     attach = [(i * half_spacing, 0.0) for i in range(n_half + 1)]
     return dict(key=key, name=name, rail=rail, pole_d=pole_d, pts=pts,
                 attach=attach, attach_label=attach_label,
-                repeat=2 * half_spacing, span=span,
-                fullness=arclen(pts) / span, note=note)
+                repeat=2 * half_spacing, span=pts[-1][0] - pts[0][0],
+                fullness=ratio(pts), note=note)
 
 
-def tab_profile(key, name, spacing, tab, n_half, fullness, pole_d, samples=24, note=""):
-    """The fabric runs flat along the pole under each tab and swings to the
-    room side and the wall side in turn between the tabs. The outer tabs end
+def tab_profile(key, name, spacing, tab, n_half, fullness, pole_d, seed=1, samples=24, note=""):
+    """The fabric runs flat along the pole under each tab and swings out between
+    the tabs. Nothing makes neighbouring folds alternate, so the side of each
+    one is random (a little more often the room side), and the tabs are not
+    quite evenly spaced. Every fold has the same fabric. The outer tabs end
     flush with the side edges."""
     span = spacing * n_half + tab
-    gap = spacing - tab
+    rng = random.Random(seed)
+    sides = [1.0 if rng.random() < 0.6 else -1.0 for _ in range(n_half)]
+    if len(set(sides)) == 1:
+        sides[n_half // 2] *= -1.0
+    gaps = jitter(rng, n_half, spacing - tab, 0.12)
+    gaps = [g * (spacing - tab) * n_half / sum(gaps) for g in gaps]
+    length = (span * fullness - tab * (n_half + 1)) / n_half      # fabric of one fold
 
-    def make(a):
-        pts = [(0.0, 0.0)]
-        for i in range(n_half):
-            x, side = i * spacing + tab, (a if i % 2 == 0 else -a)
-            pts += [(x + gap * j / samples, side * math.sin(math.pi * j / samples) ** 2)
-                    for j in range(samples + 1)]
-        return pts + [(span, 0.0)]
+    def fold(gap, a):
+        return [(gap * j / samples, a * math.sin(math.pi * j / samples) ** 2)
+                for j in range(samples + 1)]
 
-    amp = solve(lambda a: arclen(make(a)) / span, fullness, 0.0, 40.0)
-    pts = make(amp)
+    pts, attach, x = [(0.0, 0.0)], [(tab / 2.0, 0.0)], tab
+    for g, side in zip(gaps, sides):
+        amp = solve(lambda a: arclen(fold(g, a)), length, 0.0, 40.0)
+        pts += [(x + u, side * v) for u, v in fold(g, amp)]
+        x += g + tab
+        attach.append((x - tab / 2.0, 0.0))
+    pts.append((span, 0.0))
     return dict(key=key, name=name, rail="pole", pole_d=pole_d, pts=pts, tab=tab,
-                attach=[(tab / 2.0 + i * spacing, 0.0) for i in range(n_half + 1)],
-                attach_label="tab", repeat=2 * spacing, span=span,
-                fullness=arclen(pts) / span, note=note)
+                attach=attach, attach_label="tab", repeat=spacing, span=span,
+                fullness=arclen(pts) / span, note=note, sides=sides, fold_length=length)
 
 
 def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
@@ -147,7 +161,7 @@ def gathered_profile(key, name, half_period, span_target, fullness, seed, rail,
     return dict(key=key, name=name, rail=rail, pole_d=pole_d, pts=pts,
                 attach=attach, attach_label=attach_label,
                 repeat=hook_every or span, span=span,
-                fullness=arclen(pts) / span, note=note)
+                fullness=arclen(pts) / span, note=note, waves=n)
 
 
 def rod_pocket(p, ruffle=0.0):
@@ -287,7 +301,7 @@ def pinch_profile(key, name, space, allowance, base, group, n_rep=2, bow=0.4,
     return dict(key=key, name=name, rail="track", pole_d=0.0, pts=pts,
                 attach=attach, attach_label="hook", repeat=space + base,
                 span=x, fullness=arclen(pts) / x, note=note, level=level,
-                below_top=below_top)
+                below_top=below_top, space=space, allowance=allowance, base=base, bow=bow)
 
 
 def box_profile(key, name, face, fold_depth, n_box=3, gap=0.35, inverted=False,
@@ -317,60 +331,244 @@ def box_profile(key, name, face, fold_depth, n_box=3, gap=0.35, inverted=False,
                 fullness=(face + 4.0 * fold_depth) / face, note=note)
 
 
+# ---------------------------------------------------------- the open state
+#
+# An open curtain is the closed one pushed together: the same fabric and the
+# same pleats, only the fixings are closer. Each function takes a closed
+# profile and returns the open one.
+
+
+def strip(length, gap, cap=88.0, n=48):
+    """A strip of fabric of this length between two points `gap` apart, bulging
+    to +y. The heading follows a cosine; where that would need more than `cap`
+    degrees, the sides stay straight at that angle and only the tip is round."""
+    cap = math.radians(cap)
+
+    def run(top, straight):
+        pts, x, y = [(0.0, 0.0)], 0.0, 0.0
+        for i in range(n):
+            t = (i + 0.5) / n
+            if t < straight / 2.0:
+                h = top
+            elif t > 1.0 - straight / 2.0:
+                h = -top
+            else:
+                h = top * math.cos(math.pi * (t - straight / 2.0) / (1.0 - straight))
+            x += length / n * math.cos(h)
+            y += length / n * math.sin(h)
+            pts.append((x, y))
+        return pts
+
+    if run(cap, 0.0)[-1][0] < gap:
+        pts = run(solve(lambda h: -run(h, 0.0)[-1][0], -gap, 0.0, cap), 0.0)
+    else:
+        pts = run(cap, solve(lambda p: -run(cap, p)[-1][0], -gap, 0.0, 0.97))
+    return pts
+
+
+def strips(lengths, gaps, sides, cap=88.0):
+    pts, x = [(0.0, 0.0)], 0.0
+    for length, gap, side in zip(lengths, gaps, sides):
+        pts += [(x + u, side * v) for u, v in strip(length, gap, cap)[1:]]
+        x = pts[-1][0]
+    return pts
+
+
+def as_open(p, pts, attach, repeat, **more):
+    """The open version of profile p, starting at x = 0."""
+    x0 = min(x for x, _ in pts)
+    pts = [(x - x0, y) for x, y in pts]
+    span = max(x for x, _ in pts)
+    q = dict(p, key=p["key"].replace("_closed", "") + "_open", name=p["name"] + ", open", pts=pts,
+             attach=[(x - x0, y) for x, y in attach], repeat=repeat, span=span,
+             fullness=p["fullness"] * p["span"] / span, state="open",
+             stack=repeat / p["repeat"])
+    q.update(more)
+    return q
+
+
+def open_wave(p, spacing):
+    """Waves on carriers or eyelets. Straight side ends keep their length."""
+    n = len(p["attach"]) - 1
+    closed = p["repeat"] / 2.0
+    tail = math.dist(p["pts"][0], p["attach"][0])
+    fabric = (arclen(p["pts"]) - 2.0 * tail) / n
+    pts = strips([fabric] * n, [spacing] * n, [1.0 if i % 2 == 0 else -1.0 for i in range(n)])
+    end = pts[-1][0]
+    if tail > 1e-6:
+        pts = with_tails(pts, tail)
+    return as_open(p, pts, [(i * end / n, 0.0) for i in range(n + 1)], 2.0 * spacing)
+
+
+def open_pinch(p, gap, group):
+    """The stitched pleats stay as they are and move together; the flat spaces
+    between them fold back to the window. A side edge is half a space."""
+    space, allowance, base, bow = p["space"], p["allowance"], p["base"], p["bow"]
+    n = len(p["attach"])
+    size = solve(lambda s: arclen(group(0.0, s)), allowance, 0.05, 30.0)
+    flat_len = (arclen(p["pts"]) - n * arclen(group(0.0, size))) / n
+    loop = [(x, -y) for x, y in strip(flat_len, gap, cap=94.0)]
+    mid = len(loop) // 2
+    pts, attach, x = [], [], 0.0
+    for i in range(n):
+        half = [(x + u, v) for u, v in loop[mid:]]
+        pts += half if i == 0 else half[1:]
+        x = pts[-1][0]
+        pts += group(x, size)[1:]
+        attach.append((x + base / 2.0, 0.0))
+        x += base
+        pts += [(x + u, v) for u, v in loop[1:mid + 1]]
+        # the next pleat continues the same loop
+    return as_open(p, pts, attach, gap + base)
+
+
+def carry(pts, macro, step):
+    """Bend a flat strip along the curve `macro`: x becomes the distance along
+    the curve, y the distance from it."""
+    at = [0.0]
+    for a, b in zip(macro[:-1], macro[1:]):
+        at.append(at[-1] + math.dist(a, b))
+
+    def place(u):
+        u = min(max(u, 0.0), at[-1] - 1e-9)
+        lo, hi = 0, len(at) - 1
+        while hi - lo > 1:
+            m = (lo + hi) // 2
+            lo, hi = (m, hi) if at[m] <= u else (lo, m)
+        t = (u - at[lo]) / (at[hi] - at[lo])
+        return tuple(a + (b - a) * t for a, b in zip(macro[lo], macro[hi]))
+
+    out = []
+    for x, y in pts:
+        a, b, c = place(x - step), place(x + step), place(x)
+        d = math.dist(a, b) or 1.0
+        out.append((c[0] - (b[1] - a[1]) / d * y, c[1] + (b[0] - a[0]) / d * y))
+    return out
+
+
+def dense(pts, step=0.1):
+    out = [pts[0]]
+    for a, b in zip(pts[:-1], pts[1:]):
+        k = max(1, math.ceil(math.dist(a, b) / step))
+        out += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) for i in range(1, k + 1)]
+    return out
+
+
+def open_strip(p, length, spacing, shift, back=False):
+    """A heading that is itself a flat strip (gathered by a tape, or pressed
+    into box pleats) folds as a whole, in waves of `length` per half-wave; it
+    crosses the rail `shift` from the edge. back=True hangs it by the folds on
+    the room side, so that everything lies behind the rail."""
+    n = round(p["span"] / length) + 2
+    flat_pts, target = dense(p["pts"]), arclen(p["pts"])
+
+    def move(q, deep=1.0, long=1.0):
+        """Fold the strip; deep and long scale its depth and its length."""
+        macro = strips([length * long] * n, [spacing] * n, [1.0 if i % 2 == 0 else -1.0 for i in range(n)])
+        off = max(y for _, y in macro) if back else 0.0
+        macro = [(x, y - off) for x, y in macro]
+        lead = length - shift                   # the strip starts inside a half-wave
+        return carry([((x + lead) * long, y * deep) for x, y in q], macro, 0.15)
+
+    # layers on the outside of a bend take up fabric and those inside give some
+    # back: a gathered strip evens that out in its depth, a pressed one in its length
+    name = "long" if back else "deep"
+    k = {name: solve(lambda v: arclen(move(flat_pts, **{name: v})), target, 0.3, 1.5, steps=30)}
+    pts = move(flat_pts, **k)
+    return as_open(p, pts, move(p["attach"], **k), p["repeat"] * spacing / length)
+
+
+def open_tabs(p, gap, seed=1):
+    """The tabs close up until they nearly touch. The folds between them keep
+    their sides and lean a little this way and that."""
+    rng = random.Random(seed)
+    tab, n = p["tab"], len(p["sides"])
+    gaps = [gap * (1.0 + 0.5 * (2.0 * rng.random() - 1.0)) for _ in range(n)]
+    pts, attach, x = [(0.0, 0.0)], [(tab / 2.0, 0.0)], tab
+    for g, side in zip(gaps, p["sides"]):
+        lean, cap = 0.22 * (2.0 * rng.random() - 1.0), rng.uniform(94.0, 102.0)
+        shape = lambda length: [(u + lean * v, v) for u, v in strip(length, g, cap)]
+        fold = shape(solve(lambda l: arclen(shape(l)), p["fold_length"], 1.0, 40.0))
+        pts += [(x + u, side * v) for u, v in fold]
+        x += g + tab
+        attach.append((x - tab / 2.0, 0.0))
+    pts.append((x, 0.0))
+    return as_open(p, pts, attach, gap + tab)
+
+
+def open_gathers(p, squeeze):
+    """Loose gathers on a rod, pushed together: every one keeps its fabric."""
+    k = len(p["pts"]) // p["waves"]
+    halves = [p["pts"][i * k:(i + 1) * k + 1] for i in range(p["waves"])]
+    gaps = [(h[-1][0] - h[0][0]) * squeeze for h in halves]
+    amps = [solve(lambda a: arclen(alternating_waves([g], [a], 0.6)[0]), arclen(h), 0.01, 20.0)
+            for g, h in zip(gaps, halves)]
+    pts, _ = alternating_waves(gaps, amps, 0.6)
+    return as_open(p, pts, [], p["repeat"] * squeeze)
+
+
 # ----------------------------------------------------------- the catalogue
 
 
 def build_profiles():
+    """Closed profiles, each followed by its open state."""
     P = []
-    P.append(wave_profile(
+
+    def pair(closed, opened):
+        P.extend((closed, opened(closed)))
+
+    pair(wave_profile(
         "01_wave", "Wave / Ripplefold", half_spacing=6.0, n_half=7,
         fullness=2.0, exponent=0.75, rail="track",
-        note="Carriers alternate the fabric to the room side and the wall side."))
-    P.append(gathered_profile(
-        "02_pencil", "Pencil pleat", half_period=0.8, span_target=24.0,
+        note="Carriers alternate the fabric to the room side and the wall side."),
+        lambda p: open_wave(p, 1.3))
+    pair(gathered_profile(
+        "02_pencil", "Pencil pleat", half_period=0.8, span_target=40.0,
         fullness=2.5, seed=7, rail="track", hook_every=8.0,
-        note="Tight, slightly irregular gathers from corded heading tape."))
-    P.append(pinch_profile(
-        "03_pinch_single", "Single pinch pleat", space=10.0, allowance=12.0,
-        base=1.0, group=lambda x, s: lobes(x, 1.0, 1, [0], s)))
-    P.append(pinch_profile(
-        "04_pinch_double", "Double pinch pleat", space=10.0, allowance=14.0,
-        base=1.2, group=lambda x, s: lobes(x, 1.2, 2, [-18, 18], s)))
-    P.append(pinch_profile(
-        "04b_pinch_double_closed", "Double pinch pleat: closed pinch",
-        space=10.0, allowance=14.0, base=1.2,
-        group=lambda x, s: lobes(x, 1.2, 2, [0, 0], s, r_factor=0.35),
-        level="the pinch stitching (9 cm below the top)", below_top=9.0))
-    P.append(pinch_profile(
-        "05_pinch_triple", "Triple pinch (French) pleat", space=10.0,
-        allowance=18.0, base=1.5,
-        group=lambda x, s: lobes(x, 1.5, 3, [-32, 0, 32], s)))
-    P.append(pinch_profile(
-        "05b_pinch_triple_closed", "Triple pinch (French) pleat: closed pinch",
-        space=10.0, allowance=18.0, base=1.5,
-        group=lambda x, s: lobes(x, 1.5, 3, [0, 0, 0], s, r_factor=0.35),
-        level="the pinch stitching (9 cm below the top)", below_top=9.0))
-    P.append(pinch_profile(
-        "06_goblet", "Goblet pleat", space=12.0, allowance=16.0, base=1.2,
-        group=lambda x, s: goblet(x, 1.2, s)))
-    P.append(box_profile(
-        "07_box", "Box pleat", face=10.0, fold_depth=4.0))
-    P.append(box_profile(
-        "08_inverted_box", "Inverted box pleat", face=10.0, fold_depth=4.0,
-        inverted=True))
-    P.append(wave_profile(
+        note="Tight, slightly irregular gathers from corded heading tape."),
+        lambda p: open_strip(p, 8.0, 2.6, 4.0))
+    # (key, name, allowance, base, fold angles closed and open, open gap between pleats)
+    for key, name, allowance, base, fan, fan_open, gap in (
+            ("03_pinch_single", "Single pinch pleat", 12.0, 1.0, [0], [0], 1.2),
+            ("04_pinch_double", "Double pinch pleat", 14.0, 1.2, [-18, 18], [-5, 5], 1.3),
+            ("05_pinch_triple", "Triple pinch (French) pleat", 18.0, 1.5, [-32, 0, 32], [-7, 0, 7], 1.3)):
+        k = len(fan)
+        top = lambda a: lambda x, s: lobes(x, base, k, a, s)
+        pair(pinch_profile(key, name, space=10.0, allowance=allowance, base=base, n_rep=4, group=top(fan)),
+             lambda p: open_pinch(p, gap, top(fan_open)))
+        if k > 1:
+            shut = lambda x, s: lobes(x, base, k, [0] * k, s, r_factor=0.35)
+            pair(pinch_profile(
+                key.replace("_", "b_", 1) + "_closed", name + " at the stitching", space=10.0,
+                allowance=allowance, base=base, n_rep=4, group=shut,
+                level="the pinch stitching (9 cm below the top)", below_top=9.0),
+                lambda p: open_pinch(p, gap, shut))
+    pair(pinch_profile(
+        "06_goblet", "Goblet pleat", space=12.0, allowance=16.0, base=1.2, n_rep=4,
+        group=lambda x, s: goblet(x, 1.2, s)),
+        lambda p: open_pinch(p, 3.8, lambda x, s: goblet(x, 1.2, s)))
+    for key, name, inverted in (("07_box", "Box pleat", False),
+                                ("08_inverted_box", "Inverted box pleat", True)):
+        pair(box_profile(key, name, face=10.0, fold_depth=4.0, n_box=4, inverted=inverted),
+             lambda p: open_strip(p, 5.0, 1.6, 2.5, back=True))
+    pair(wave_profile(
         "09_eyelet", "Eyelet / Grommet", half_spacing=9.0, n_half=5,
         fullness=1.9, exponent=0.75, rail="pole", pole_d=2.8,
-        attach_label="eyelet", edge=3.0,
-        note="Fabric passes through the rings, alternately in front of and behind the pole."))
-    P.append(tab_profile(
+        attach_label="eyelet", ends=True,
+        note="Fabric passes through the rings, alternately in front of and behind the pole."),
+        lambda p: open_wave(p, 1.6))
+    pair(tab_profile(
         "10_tab_top", "Tab top", spacing=12.0, tab=4.0, n_half=5, fullness=1.35, pole_d=2.5,
-        note="Flat along the pole under each tab, soft waves between the tabs."))
-    P.append(rod_pocket(gathered_profile(
+        note="Flat along the pole under each tab, soft folds between the tabs."),
+        lambda p: open_tabs(p, 0.8))
+    gathers = gathered_profile(
         "11_rod_pocket", "Rod pocket", half_period=1.3, span_target=24.0,
         fullness=2.6, seed=11, rail="pole", pole_d=1.6,
         attach_label="", period_spread=0.45, amp_spread=0.5,
-        note="Sleeve bunched on the rod, which runs between the front and the back layer.")))
+        note="Sleeve bunched on the rod, which runs between the front and the back layer.")
+    P += [rod_pocket(dict(gathers)), rod_pocket(open_gathers(gathers, 0.5))]
+    for p in P:
+        p.setdefault("state", "closed")
     return P
 
 
@@ -399,6 +597,8 @@ def render(p):
         reach = max(abs(y) + abs(p["swing"] * dy) for y, _, dy, _ in p["section"]) * S
         sx = W + max(reach, 20.0)                  # the pole in the side view
         W = sx + max(reach, 20.0) + 10.0
+    if p["state"] == "open":
+        W = max(W, 165.0)                          # room for the title
     H = (ymax - ymin) * S + top + 24.0
     if "section" in p:
         H = max(H, top + 8.0 + (2.0 - p["section"][-1][1]) * S + 8.0)
@@ -503,19 +703,16 @@ def main():
         with open(os.path.join(SVG_DIR, p["key"] + ".svg"), "w", encoding="utf-8") as fh:
             fh.write(wrap(body, W, H))
         blocks.append((body, W, H))
-        print(f'{p["key"]:<18} fullness {p["fullness"]:.2f}  repeat {p["repeat"]:5.1f} cm  '
+        print(f'{p["key"]:<30} fullness {p["fullness"]:.2f}  repeat {p["repeat"]:5.1f} cm  '
               f'depth {max(y for _, y in p["pts"]) - min(y for _, y in p["pts"]):5.2f} cm')
 
-    # contact sheet, two columns
-    col_w = max(W for _, W, _ in blocks)
-    gap = 6.0
-    heights = [0.0, 0.0]
-    parts = []
-    for i, (body, W, H) in enumerate(blocks):
-        c = i % 2
-        parts.append(f'<g transform="translate({fmt(c * (col_w + gap))},{fmt(heights[c])})">\n{body}\n</g>')
-        heights[c] += H + gap
-    sheet_w, sheet_h = 2 * col_w + gap, max(heights)
+    # contact sheet: one row per drawing, closed on the left, open on the right
+    gap, y, parts, col = 6.0, 0.0, [], [max(W for _, W, _ in blocks[c::2]) for c in (0, 1)]
+    for row in zip(blocks[0::2], blocks[1::2]):
+        for c, (body, W, H) in enumerate(row):
+            parts.append(f'<g transform="translate({fmt(c * (col[0] + gap))},{fmt(y)})">\n{body}\n</g>')
+        y += max(H for _, _, H in row) + gap
+    sheet_w, sheet_h = sum(col) + gap, y
     with open(os.path.join(HERE, "all_profiles.svg"), "w", encoding="utf-8") as fh:
         fh.write(wrap(f'<rect width="{fmt(sheet_w)}" height="{fmt(sheet_h)}" fill="#f1f3f4"/>\n'
                       + "\n".join(parts), sheet_w, sheet_h))
@@ -524,12 +721,17 @@ def main():
                                "fullness", "attach", "pts")} for p in profiles]
     for d, p in zip(data, profiles):
         d["below_top"] = p.get("below_top", 0.0)
+        d["state"] = p["state"]
+        if p["state"] == "open":
+            d["stack"] = p["stack"]         # spacing of the fixings, open / closed
         if "section" in p:      # (y, z, dy, dz), see sleeve()
             d.update(pts_back=p["back"], section=p["section"], swing=p["swing"], rod_z=p["rod_z"])
     # fanned and closed pinch profiles must correspond vertex by vertex
     by_key = {p["key"]: p for p in profiles}
     for fan, closed in (("04_pinch_double", "04b_pinch_double_closed"),
-                        ("05_pinch_triple", "05b_pinch_triple_closed")):
+                        ("05_pinch_triple", "05b_pinch_triple_closed"),
+                        ("04_pinch_double_open", "04b_pinch_double_open"),
+                        ("05_pinch_triple_open", "05b_pinch_triple_open")):
         a, b = by_key[fan], by_key[closed]
         assert len(a["pts"]) == len(b["pts"]), (fan, len(a["pts"]), len(b["pts"]))
         print(f"{fan} / {closed}: {len(a['pts'])} points each, fabric length "

@@ -4,16 +4,46 @@ My draft for you to correct. Every sketch is a **top view of the header** (rail 
 
 Following the revised hybrid approach, there are **no hem drawings**: the hem comes from the simulation. The extra field **Pin band** gives the part of the curtain that is stiffened in reality and gets pinned in the simulation.
 
-**Priority** was my guess for typical ArchViz work; you've confirmed it. Each type is drawn in **one hanging state only**: there is no open/closed control.
+**Priority** was my guess for typical ArchViz work; you've confirmed it. Each type is drawn in **two states**: closed and open (see below).
 
 Double and triple pinch have **three cross-sections**: the fanned top edge, the closed pinch at the stitching (9 cm below), and the fanned profile again at the header's lower edge (18 cm below). All have the same fabric length and the same number of points, so the header is a direct loft through them. The whole header is held; the simulation starts below it.
 
-Overview: [all_profiles.svg](all_profiles.svg)
+Overview, closed on the left and open on the right: [all_profiles.svg](all_profiles.svg)
+
+## Closed and open
+
+**Closed** means drawn across the window, **open** means pushed together at the side. Opening a curtain changes neither the fabric nor the number of pleats: only the fixings move closer, so every open drawing has exactly the fabric length and the pleats of its closed one.
+
+| Type | What moves | Spacing closed → open | Open width |
+|---|---|---|---|
+| Wave | carriers; the waves get deeper | 6 → 1.3 cm | 22% |
+| Pencil | hooks; the taped gathers stay, the tape folds between the hooks | 8 → 2.6 cm | 34% |
+| Single pinch | pleats; the flat spaces fold back to the window | 11 → 2.2 cm | 20% |
+| Double pinch | the same, and the fan closes from 18° to 5° | 11.2 → 2.5 cm | 22% |
+| Triple pinch | the same, and the fan closes from 32° to 7° | 11.5 → 2.8 cm | 24% |
+| Goblet | the same, until the cups nearly touch | 13.2 → 5 cm | 38% |
+| Box, inverted box | joints; each face folds back to the window along its middle | 10 → 3.2 cm | 30–31% |
+| Eyelet | eyelets; the waves get deeper | 9 → 1.6 cm | 17% |
+| Tab top | tabs, until they nearly touch | 12 → 4.8 cm | 44% |
+| Rod pocket | the whole sleeve bunches up on the rod | gathers × 0.5 | 50% |
+
+Open width is the share of the closed width, for the panels drawn here. The open spacings are my estimates, as small as the layers allow without touching.
+
+Some types can also be pulled **wider** than the closed drawing, which flattens the folds:
+- **Wave:** up to about 11 cm between the carriers (fullness 1.1).
+- **Eyelet:** up to about 14 cm. Beyond that the 4 cm rings would tilt more than 45° and jam on the 2.8 cm pole.
+- **Tab top:** up to about 15 cm between the tabs.
+
+Pinch, goblet and pencil headings are already almost flat when closed, and box pleats are stitched, so they don't stretch.
 
 ---
 
 ## 01 · Wave / Ripplefold
-![wave](svg/01_wave.svg)
+Closed:
+![wave, closed](svg/01_wave.svg)
+
+Open:
+![wave, open](svg/01_wave_open.svg)
 
 ```
 Name: Wave / Ripplefold
@@ -29,7 +59,11 @@ Notes: very regular, symmetrical S-curve; the fabric crosses the rail at every c
 ```
 
 ## 02 · Pencil pleat
-![pencil](svg/02_pencil.svg)
+Closed:
+![pencil, closed](svg/02_pencil.svg)
+
+Open:
+![pencil, open](svg/02_pencil_open.svg)
 
 ```
 Name: Pencil pleat
@@ -44,7 +78,11 @@ Notes: tight, slightly irregular tubes at the top only. Below the tape they rela
 ```
 
 ## 03 · Single pinch pleat
-![single pinch](svg/03_pinch_single.svg)
+Closed:
+![single pinch, closed](svg/03_pinch_single.svg)
+
+Open:
+![single pinch, open](svg/03_pinch_single_open.svg)
 
 ```
 Name: Single pinch pleat
@@ -58,11 +96,17 @@ Notes: flat spaces bow slightly toward the room. One loop per pleat; below the s
 ```
 
 ## 04 · Double pinch pleat
-Top edge (fanned):
-![double pinch, top edge](svg/04_pinch_double.svg)
+Closed, top edge (fanned):
+![double pinch, closed, top edge](svg/04_pinch_double.svg)
 
-Closed pinch, 9 cm below the top:
-![double pinch, closed pinch](svg/04b_pinch_double_closed.svg)
+Closed, at the stitching 9 cm below the top:
+![double pinch, closed, at the stitching](svg/04b_pinch_double_closed.svg)
+
+Open, top edge (the fan is pressed together):
+![double pinch, open, top edge](svg/04_pinch_double_open.svg)
+
+Open, at the stitching:
+![double pinch, open, at the stitching](svg/04b_pinch_double_open.svg)
 
 ```
 Name: Double pinch pleat
@@ -77,11 +121,17 @@ Notes: two folds fan slightly at the top edge and are pressed parallel at the st
 ```
 
 ## 05 · Triple pinch (French) pleat
-Top edge (fanned):
-![triple pinch, top edge](svg/05_pinch_triple.svg)
+Closed, top edge (fanned):
+![triple pinch, closed, top edge](svg/05_pinch_triple.svg)
 
-Closed pinch, 9 cm below the top:
-![triple pinch, closed pinch](svg/05b_pinch_triple_closed.svg)
+Closed, at the stitching 9 cm below the top:
+![triple pinch, closed, at the stitching](svg/05b_pinch_triple_closed.svg)
+
+Open, top edge (the fan is pressed together):
+![triple pinch, open, top edge](svg/05_pinch_triple_open.svg)
+
+Open, at the stitching:
+![triple pinch, open, at the stitching](svg/05b_pinch_triple_open.svg)
 
 ```
 Name: Triple pinch (French) pleat
@@ -100,7 +150,11 @@ Notes: three folds fan out at the top edge and are pressed parallel at the stitc
 ```
 
 ## 06 · Goblet pleat
-![goblet](svg/06_goblet.svg)
+Closed:
+![goblet, closed](svg/06_goblet.svg)
+
+Open:
+![goblet, open](svg/06_goblet_open.svg)
 
 ```
 Name: Goblet pleat
@@ -114,7 +168,11 @@ Notes: open cylinder above a pinched base. The cup must stay rigid, so the cup i
 ```
 
 ## 07 · Box pleat
-![box](svg/07_box.svg)
+Closed:
+![box, closed](svg/07_box.svg)
+
+Open:
+![box, open](svg/07_box_open.svg)
 
 ```
 Name: Box pleat
@@ -123,14 +181,19 @@ Top view: svg/07_box.svg
 Typical values: face 10 cm, fold depth 4 cm each side, fullness ~2.6
 Controls in UI: face width, fold depth
 Pin band: full header, pressed pleats often stitched 10–15 cm down
-Notes: the gaps between layers are exaggerated in the sketch; in reality they are fabric
+Notes: pressed pleats stack badly, so the open state is a first try without a reference photo.
+       The gaps between layers are exaggerated in the sketch; in reality they are fabric
        thickness. Three stacked layers need a small but real gap in the mesh for
        collisions. Folds can be pressed all the way down (crisp) or released (soft),
        which could be a toggle in the UI.
 ```
 
 ## 08 · Inverted box pleat
-![inverted box](svg/08_inverted_box.svg)
+Closed:
+![inverted box, closed](svg/08_inverted_box.svg)
+
+Open:
+![inverted box, open](svg/08_inverted_box_open.svg)
 
 ```
 Name: Inverted box pleat
@@ -144,25 +207,33 @@ Notes: the mirror image of the box pleat: the folds meet on the room side, the b
 ```
 
 ## 09 · Eyelet / Grommet
-![eyelet](svg/09_eyelet.svg)
+Closed:
+![eyelet, closed](svg/09_eyelet.svg)
+
+Open:
+![eyelet, open](svg/09_eyelet_open.svg)
 
 ```
 Name: Eyelet / Grommet
 Priority: high (residential, very common with ready-made curtains)
 Top view: svg/09_eyelet.svg
-Typical values: pole Ø 2.8 cm, eyelet spacing on the pole 9 cm (repeat 18 cm), fullness 1.9, depth ~13 cm,
+Typical values: pole Ø 2.8 cm, eyelet spacing on the pole 9 cm (repeat 18 cm), fullness 1.9, depth ~12 cm,
           2.5 cm of fabric above the eyelet rings
-Controls in UI: fullness, eyelet spacing, edge offset, pole diameter, eyelet diameter, fabric above eyelets, even eyelet count enforced
+Controls in UI: fullness, eyelet spacing, pole diameter, eyelet diameter, fabric above eyelets, even eyelet count enforced
 Pin band: a ring of fabric around each eyelet (~4 cm interlining); fabric between eyelets is free,
           but the top 10 cm is stiffened (interlining), so it doesn't sag
 Notes: large, deep, soft waves. The eyelet count must be even (an odd number of half-waves), so the first and last
        waves both bulge toward the room and both edges turn back to the wall.
-       Past the first and last eyelet the fabric runs straight to the back of the curtain; the side edge ends
-       3 cm further along the pole.
+       Past the first and last eyelet the fabric runs straight to the back of the curtain, in the direction
+       in which the wave reaches the pole.
 ```
 
 ## 10 · Tab top
-![tab top](svg/10_tab_top.svg)
+Closed:
+![tab top, closed](svg/10_tab_top.svg)
+
+Open:
+![tab top, open](svg/10_tab_top_open.svg)
 
 ```
 Name: Tab top
@@ -172,12 +243,18 @@ Typical values: pole Ø 2.5 cm, tab spacing 12 cm, fullness 1.35, depth ~9 cm
 Controls in UI: fullness, tab spacing, tab width and length, pole diameter
 Pin band: the stitched top edge (2 cm); the top 10 cm is stiffened (interlining), so it doesn't sag
 Notes: a tab hangs flat on the pole, so the fabric runs along the pole under each tab and the tab meets it
-       over its whole width; the waves are between the tabs. The outer tabs end flush with the side edges.
+       over its whole width; the folds are between the tabs. Nothing makes neighbouring folds alternate, so
+       the side of each fold is random (more often the room side), the tabs are not quite evenly spaced, and
+       the open folds lean a little this way and that. The outer tabs end flush with the side edges.
        The tab loops themselves are separate small geometry around the pole.
 ```
 
 ## 11 · Rod pocket
-![rod pocket](svg/11_rod_pocket.svg)
+Closed:
+![rod pocket, closed](svg/11_rod_pocket.svg)
+
+Open:
+![rod pocket, open](svg/11_rod_pocket_open.svg)
 
 ```
 Name: Rod pocket
@@ -200,5 +277,5 @@ Notes: a two-layer sleeve that hangs on the rod: the fabric goes up behind the r
 
 1. **Priorities:** as listed. Prototype **wave** and **triple pinch** first.
 2. **Pinch pleats:** double and triple pinch get three cross-sections: the fanned top edge, the closed pinch below it, and the fanned profile again at the header's lower edge (same distance below the pinch). The whole header is held (revised 17 Nov 2026).
-3. **Open/closed:** out of scope. Each type is drawn in the single state shown here.
+3. **Open/closed:** each type has a closed and an open state with the same fabric and pleats. The flat spaces between pinch pleats fold back to the window (revised 20 Dec 2026; it was out of scope before).
 4. **Types:** these 11 are the full set; no roman blinds, double-layer tracks or valances.

@@ -26,6 +26,11 @@ class CURTAIN_PT_main(bpy.types.Panel):
         col = lay.column(align=True)
         col.prop(c, "width")
         col.prop(c, "height")
+        lay.row().prop(c, "position", expand=True)
+        if c.position == "OPEN":
+            lay.row().prop(c, "stack", expand=True)
+            lay.prop(c, "tightness", slider=True)
+            lay.label(text=f"Covers {c.hung_width:.2f} m of the rail")
 
         box = lay.box()
         box.label(text="Heading")
